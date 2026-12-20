@@ -285,7 +285,7 @@ char *cpuinfo_arch_get_model(struct cpuinfo *cip)
 	char *model = (char *)malloc(model_length);
 	if (model) {
 	  if (codename)
-		sprintf("%s","%s", model, "%s '%s'", name, codename);
+		snprintf(model, model_length, "%s '%s'", name, codename);
 	  else
 		strcpy(model, name);
 	}
@@ -322,7 +322,10 @@ int cpuinfo_arch_get_threads(struct cpuinfo *cip)
 // Get cache information
 cpuinfo_list_t cpuinfo_arch_get_caches(struct cpuinfo *cip)
 {
-  return ((ia64_cpuinfo_t *)(cip->opaque))->caches;
+  ia64_cpuinfo_t *arch = cip->opaque;
+  cpuinfo_list_t list = arch->caches;
+  arch->caches = NULL;
+  return list;
 }
 
 // Returns features table
@@ -338,7 +341,7 @@ uint32_t *cpuinfo_arch_feature_table(struct cpuinfo *cip, int feature)
 }
 
 // Returns 1 if CPU supports the specified feature
-int cpuinfo_arch_has_feature(struct cpuinfo *cip, int feature)
+int cpuinfo_arch_has_feature(struct cpuinfo *cip, unsigned long feature)
 {
   if (!cpuinfo_feature_get_bit(cip, CPUINFO_FEATURE_IA64)) {
 	cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_IA64);

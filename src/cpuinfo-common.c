@@ -28,7 +28,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <fcntl.h>
-#define _BSD_SOURCE             /* See feature_test_macros(7) */
 #include <endian.h>
 
 
@@ -236,6 +235,7 @@ const cpuinfo_cache_t *cpuinfo_get_caches(cpuinfo_t *cip)
 		qsort(descs, count, sizeof(*descs), cache_desc_compare);
 	  }
 	  cpuinfo_list_clear(&caches_list);
+          if (!descs) return NULL;
 	}
 	cip->cache_info.count = count;
 	cip->cache_info.descriptors = descs;
@@ -251,7 +251,18 @@ int cpuinfo_has_feature(cpuinfo_t *cip, int feature)
       return false;
 #endif
 
-  return cpuinfo_arch_has_feature(cip, feature);
+  if (!cip || feature < 0 || feature > 0xffff)
+    return 0;
+  if (!(feature < CPUINFO_FEATURE_COMMON_MAX ||
+        (feature >= (int)cpuinfo_feature_architecture &&
+         feature < (int)cpuinfo_feature_architecture_max)
+#if defined(__arm__) || defined(__aarch64__)
+        || (feature >= CPUINFO_FEATURE_ARM_CRYPTO_BEGIN &&
+            feature < CPUINFO_FEATURE_ARM_CRYPTO_MAX)
+#endif
+        ))
+    return 0;
+  return !!cpuinfo_arch_has_feature(cip, feature);
 }
 
 
@@ -303,7 +314,7 @@ int cpuinfo_feature_get_bit(cpuinfo_t *cip, int feature)
   uint32_t *ftp = cpuinfo_arch_feature_table(cip, feature);
   if (ftp) {
 	feature &= CPUINFO_FEATURE_MASK;
-	return ftp[feature / 32] & (1 << (feature % 32));
+	return ftp[feature / 32] & (1u << (feature % 32));
   }
   return 0;
 }
@@ -313,7 +324,7 @@ void cpuinfo_feature_set_bit(cpuinfo_t *cip, int feature)
   uint32_t *ftp = cpuinfo_arch_feature_table(cip, feature);
   if (ftp) {
 	feature &= CPUINFO_FEATURE_MASK;
-	ftp[feature / 32] |= 1 << (feature % 32);
+	ftp[feature / 32] |= 1u << (feature % 32);
   }
 }
 
@@ -477,6 +488,7 @@ static const cpuinfo_feature_string_t x86_feature_strings[] = {
   DEFINE_(X86_X2APIC,		"x2apic",	"Supports x2APIC"),
   DEFINE_(X86_MOVBE,		"movbe",	"Supports MOVBE instruction"),
   DEFINE_(X86_XSAVE,		"xsave",	"Supports XSAVE/XRSTOR instructions"),
+  DEFINE_(X86_OSXSAVE, "osxsave", "OS-enabled XSAVE state management"),
   DEFINE_(X86_PCLMULQDQ,	"pclmulqdq",	"Supports PCLMULQDQ instruction"),
   DEFINE_(X86_FMA,		"fma",		"Supports FMA extensions using YMM state."),
   DEFINE_(X86_AES,		"aes",		"Supports AES instruction"),
@@ -500,6 +512,19 @@ static const cpuinfo_feature_string_t x86_feature_strings[] = {
   
 
 
+  DEFINE_(X86_BMI1, "bmi1", "X86 BMI1 extension"),
+  DEFINE_(X86_AVX2, "avx2", "X86 AVX2 extension"),
+  DEFINE_(X86_BMI2, "bmi2", "X86 BMI2 extension"),
+  DEFINE_(X86_AVX512F, "avx512f", "X86 AVX512F extension"),
+  DEFINE_(X86_AVX512DQ, "avx512dq", "X86 AVX512DQ extension"),
+  DEFINE_(X86_AVX512CD, "avx512cd", "X86 AVX512CD extension"),
+  DEFINE_(X86_AVX512BW, "avx512bw", "X86 AVX512BW extension"),
+  DEFINE_(X86_AVX512VL, "avx512vl", "X86 AVX512VL extension"),
+  DEFINE_(X86_AVX10, "avx10", "X86 AVX10 extension"),
+  DEFINE_(X86_AMX_TILE, "amx_tile", "X86 AMX-TILE extension"),
+  DEFINE_(X86_AMX_INT8, "amx_int8", "X86 AMX-INT8 extension"),
+  DEFINE_(X86_AMX_BF16, "amx_bf16", "X86 AMX-BF16 extension"),
+  DEFINE_(X86_SYSCALL, "syscall", "SYSCALL and SYSRET"),
 };
 
 static constexpr(int) n_x86_feature_strings = sizeof(x86_feature_strings) / sizeof(x86_feature_strings[0]);
@@ -522,9 +547,29 @@ static const cpuinfo_feature_string_t ppc_feature_strings[] = {
   DEFINE_(PPC_POPCNTB,		"popcntb",	"PowerPC V2.02 popcntb instruction"),
   DEFINE_(PPC_FPRND,		"fprnd",	"PowerPC V2.02 floating point rounding instructions (friz, frin)"),
   DEFINE_(PPC_MFPGPR,		"mfpgpr",	"PowerPC V2.05 move floating point to/from GPR instructions"),
+  DEFINE_(PPC_VSX, "vsx", "PPC VSX extension"),
+  DEFINE_(PPC_ARCH_3_00, "arch_3_00", "PPC ARCH-3-00 extension"),
+  DEFINE_(PPC_ARCH_3_1, "arch_3_1", "PPC ARCH-3-1 extension"),
 };
 
 static constexpr(int) n_ppc_feature_strings = sizeof(ppc_feature_strings) / sizeof(ppc_feature_strings[0]);
+
+static const cpuinfo_feature_string_t riscv_feature_strings[] = {
+  DEFINE_(RISCV, "[riscv]", "RISCV features"),
+  DEFINE_(RISCV_I, "i", "RISCV I extension"),
+  DEFINE_(RISCV_M, "m", "RISCV M extension"),
+  DEFINE_(RISCV_A, "a", "RISCV A extension"),
+  DEFINE_(RISCV_F, "f", "RISCV F extension"),
+  DEFINE_(RISCV_D, "d", "RISCV D extension"),
+  DEFINE_(RISCV_C, "c", "RISCV C extension"),
+  DEFINE_(RISCV_V, "v", "RISCV V extension"),
+};
+
+static const cpuinfo_feature_string_t loongarch_feature_strings[] = {
+  DEFINE_(LOONGARCH, "[loongarch]", "LOONGARCH features"),
+  DEFINE_(LOONGARCH_LSX, "lsx", "LOONGARCH LSX extension"),
+  DEFINE_(LOONGARCH_LASX, "lasx", "LOONGARCH LASX extension"),
+};
 
 static const cpuinfo_feature_string_t mips_feature_strings[] = {
   DEFINE_(MIPS,			"[mips]",	"-- mips-specific features --"),
@@ -573,6 +618,9 @@ static const cpuinfo_feature_string_t aarch64_feature_strings[] = {
   DEFINE_(AARCH64_JSCVT,	"jscvt",	"Javascript conversion"),
   DEFINE_(AARCH64_FCMA,		"fcma",		"Floating-point multiplication and addition of complex numbers"),
   DEFINE_(AARCH64_LRCPC,	"lrcpc",	"Release Consistent processor consistent"),
+  DEFINE_(AARCH64_SVE, "sve", "AARCH64 SVE extension"),
+  DEFINE_(AARCH64_SVE2, "sve2", "AARCH64 SVE2 extension"),
+  DEFINE_(AARCH64_SME, "sme", "AARCH64 SME extension"),
 };
 
 static constexpr(int) n_aarch64_feature_strings = sizeof(aarch64_feature_strings) / sizeof(aarch64_feature_strings[0]);
@@ -611,6 +659,14 @@ static const cpuinfo_feature_string_t *cpuinfo_feature_string_ptr(int feature)
 	fsp = ppc_feature_strings;
 	fss = n_ppc_feature_strings;
 	break;
+  case CPUINFO_FEATURE_RISCV:
+    fsp = riscv_feature_strings;
+    fss = sizeof(riscv_feature_strings) / sizeof(*fsp);
+    break;
+  case CPUINFO_FEATURE_LOONGARCH:
+    fsp = loongarch_feature_strings;
+    fss = sizeof(loongarch_feature_strings) / sizeof(*fsp);
+    break;
   case CPUINFO_FEATURE_MIPS:
 	fsp = mips_feature_strings;
 	fss = n_mips_feature_strings;
@@ -628,9 +684,10 @@ static const cpuinfo_feature_string_t *cpuinfo_feature_string_ptr(int feature)
 	fsp = arm_crypto_feature_strings;
 	break;
   }
+  if (feature < 0 || feature > 0xffff) return NULL;
   if (fsp) {
 #ifdef HAVE_DESIGNATED_INITIALIZERS
-	return &fsp[feature & CPUINFO_FEATURE_MASK];
+	return (feature & CPUINFO_FEATURE_MASK) < fss ? &fsp[feature & CPUINFO_FEATURE_MASK] : NULL;
 #else
 	int i;
 	for (i = 0; i < fss; i++) {
@@ -651,7 +708,7 @@ const char *cpuinfo_string_of_feature(int feature)
 const char *cpuinfo_string_of_feature_detail(int feature)
 {
   const cpuinfo_feature_string_t *fsp = cpuinfo_feature_string_ptr(feature);
-  return fsp->detail ? fsp->detail : "<unknown>";
+  return fsp && fsp->detail ? fsp->detail : "<unknown>";
 }
 
 
@@ -667,6 +724,7 @@ int cpuinfo_list_clear(cpuinfo_list_t *lp)
   while (p) {
 	d = p;
 	p = p->next;
+        free((void *)d->data);
 	free(d);
   }
   *lp = NULL;
@@ -690,43 +748,90 @@ int (cpuinfo_list_insert)(cpuinfo_list_t *lp, const void *ptr, int size)
   return 0;
 }
 
-char * read_sys_str(const char *path) {
-    char syspath[sizeof("/sys/")+strlen(path)];
-    stpcpy(stpcpy(syspath, "/sys/"), path);
-    struct stat sb;
-    ssize_t rd = -1;
-
-    if (stat(syspath, &sb) == -1) {
-	perror("stat failed: ");
-	return NULL;
-    }
-    int fd = open(syspath, O_RDONLY);
-    char buf[sb.st_size];
-    memset(buf, 0, sizeof(buf));
-    if ((rd = read(fd, buf, sb.st_size) == -1)) {
-       perror("read failed: ");
-       close(fd);
-       return NULL;
-    }
-
+static ssize_t read_sys(const char *path, void *data, size_t size)
+{
+    char filename[4096];
+    int length = snprintf(filename, sizeof(filename), "/sys/%s", path);
+    if (length < 0 || (size_t)length >= sizeof(filename)) return -1;
+    int fd = open(filename, O_RDONLY);
+    if (fd < 0) return -1;
+    ssize_t n = read(fd, data, size);
     close(fd);
+    return n;
+}
 
+char *read_sys_str(const char *path)
+{
+    char buf[4096];
+    ssize_t n = read_sys(path, buf, sizeof(buf) - 1);
+    if (n <= 0) return NULL;
+    buf[n] = 0;
     return strdup(buf);
 }
 
-int read_sys_int(const char *syspath) {
-    char *buf = read_sys_str(syspath);
-
-    int ret = htobe32(*buf);
-    free(buf);
-
-    return ret;
+int read_sys_int(const char *path)
+{
+    uint32_t value;
+    if (read_sys(path, &value, sizeof(value)) != sizeof(value)) return -1;
+    return (int)be32toh(value);
 }
-int read_sys_int_str(const char *syspath) {
-    char *buf = read_sys_str(syspath);
 
+int read_sys_int_str(const char *path)
+{
+    char *buf = read_sys_str(path);
+    if (!buf) return -1;
     int ret = atoi(buf);
     free(buf);
-
     return ret;
+}
+
+const char *cpuinfo_get_architecture(void) { return TARGET_ARCH; }
+
+#if !defined(__x86_64__) && !defined(__i386__)
+int cpuinfo_can_use_feature(cpuinfo_t *cip, int feature)
+{
+    return cpuinfo_has_feature(cip, feature);
+}
+
+const char *cpuinfo_get_isa_level(cpuinfo_t *cip) { return NULL; }
+const char *cpuinfo_get_microarchitecture(cpuinfo_t *cip) { return NULL; }
+#endif
+
+/* Linux exports a list such as 0-3,8-11 for each topology level. */
+static int cpu_list_size(const char *path)
+{
+    char *list = read_sys_str(path);
+    if (!list) return -1;
+    char *p = list;
+    int count = 0;
+    while (*p) {
+        char *end;
+        long first = strtol(p, &end, 10);
+        if (end == p || first < 0 || first > INT32_MAX) goto invalid;
+        long last = first;
+        if (*end == '-') {
+            p = end + 1;
+            last = strtol(p, &end, 10);
+            if (end == p || last < first || last > INT32_MAX) goto invalid;
+        }
+        if (last - first >= INT32_MAX - count) goto invalid;
+        count += (int)(last - first) + 1;
+        if (!*end || *end == '\n') break;
+        if (*end != ',') goto invalid;
+        p = end + 1;
+    }
+    free(list);
+    return count;
+invalid:
+    free(list);
+    return -1;
+}
+
+int cpuinfo_linux_topology(int cores)
+{
+    int threads = cpu_list_size("devices/system/cpu/cpu0/topology/thread_siblings_list");
+    if (!cores || threads < 1) return threads;
+    int package = cpu_list_size("devices/system/cpu/cpu0/topology/core_siblings_list");
+    if (package < 1 || package % threads) return -1;
+    return package / threads;
 }

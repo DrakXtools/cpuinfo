@@ -115,6 +115,7 @@ extern uint32_t *cpuinfo_arch_feature_table(struct cpuinfo *cip, int feature) at
 extern int cpuinfo_arch_has_feature(struct cpuinfo *cip, unsigned long feature) attribute_hidden;
 
 
+extern int cpuinfo_linux_topology(int cores) attribute_hidden;
 extern int read_sys_int(const char *syspath) attribute_hidden;
 
 int read_sys_int_str(const char *syspath) attribute_hidden;

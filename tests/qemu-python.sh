@@ -17,6 +17,8 @@ case $arch in
 esac
 mkdir -p "build-$mode/Modules"
 cd "build-$mode"
+# Isolate objects compiled against different pyconfig.h files and object layouts.
+export ZIG_GLOBAL_CACHE_DIR="$PWD/zig-global" ZIG_LOCAL_CACHE_DIR="$PWD/zig-local"
 cp "$root/src/bindings/python/CPUInfo.c" "$src/Modules/"
 echo "_cpuinfo_native CPUInfo.c -I$root/src $root/libcpuinfo.a" >Modules/Setup.local
 export AR="${ZIG:-zig} ar" RANLIB="${ZIG:-zig} ranlib" CFLAGS="-O1 -g0" LDFLAGS="-O1"

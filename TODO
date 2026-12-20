@@ -16,9 +16,8 @@
   * NetBSD: how to access the OF tree? PVR from user-space?
 
 - MIPS platforms:
-  * General: improve characterisation of caches hierarchy
-  * General: detect 64bit, simd, fpu
-  * Linux: how to get PRiD register from user-space?
+  * IRIX: extend legacy feature and cache tables
+  * Linux: verify sysfs and procfs on physical Loongson hardware
 
 - New ports:
   * SPARC

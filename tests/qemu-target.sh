@@ -10,8 +10,8 @@ case "$arch" in
     ppc) target=powerpc-linux-musleabihf ;;
     ppc64le) target=powerpc64le-linux-musl; cpu=ppc64 ;;
     ppc64) target=powerpc64-linux-musl ;;
-    mips) target=mips-linux-musleabihf ;;
-    mips64) target=mips64-linux-muslabi64 ;;
+    mips|mipsel) target=$arch-linux-musleabihf ;;
+    mips64|mips64el) target=$arch-linux-muslabi64 ;;
     *) echo "Unknown QEMU target: $arch" >&2; exit 2 ;;
 esac
 

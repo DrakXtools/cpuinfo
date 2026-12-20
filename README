@@ -63,6 +63,7 @@ cpuinfo has been built and tested on the following platforms:
 - ppc-linux
 - ppc-darwin
 - mips-irix
+- mips, mipsel, mips64 and mips64el on Linux
 
 NOTE: some API may not be implemented completely. Please refer to the
 TODO file for further details.
@@ -188,6 +189,27 @@ ID references in the Linux source tree:
   arch/powerpc/include/asm/reg.h and arch/loongarch/include/asm/cpu.h
   Documentation/devicetree/bindings/riscv/cpus.yaml
 
+MIPS on Linux
+-------------
+Use --target-cpu=mipsel for a little-endian 32-bit cross build, or
+mips64el for 64-bit. Set CC and RUNNER to match the selected target.
+The architecture string identifies the build target. A 32-bit process
+can still report a 64-bit ISA from the kernel's list of instructions.
+
+The first processor record in /proc/cpuinfo provides the model, ISA
+and FPU. Linux prints the revision byte rather than the full CP0 PRId.
+For example, ICT Loongson-2 V0.3 identifies the Loongson 2F. Unknown
+models retain their kernel names. Linux HWCAP supplies extension bits,
+including MSA, DSP and Loongson MMI. QEMU 10.0 can report R6 for the
+2E/2F, so the library suppresses it for those identified cores.
+The debug dump includes the unmodified auxiliary vector mask.
+
+On systems with a CPU model, cpu0 sysfs supplies maximum frequency,
+topology and caches. Missing files leave the usual unknown values.
+BogoMIPS is not a clock rate. See the Linux source files
+arch/mips/kernel/proc.c, arch/mips/include/asm/cpu.h and
+arch/mips/include/uapi/asm/hwcap.h for the kernel formats.
+
 QEMU user-mode checks
 ---------------------
 Run in a clean checkout with Zig 0.17.1, make, file and Debian qemu-user:
@@ -196,7 +218,7 @@ Run in a clean checkout with Zig 0.17.1, make, file and Debian qemu-user:
 
 The script configures and builds in place. Use separate checkouts for
 parallel targets. Supported test arguments: arm, aarch64, riscv32,
-riscv64, loongarch64, ppc, ppc64, ppc64le, mips, mips64, i386, x86_64.
+riscv64, loongarch64, ppc, ppc64, ppc64le, mips, mipsel, mips64, mips64el, i386, x86_64.
 RUNNER lets configure execute target probes under the guest emulator.
 CI runs the static library tests, CLI and guest capability checks.
 Selected CPU profiles also verify actual ID decoding. tests/uarch.c
@@ -204,7 +226,8 @@ exercises IDs independently of the host, including unknown IDs.
 
 QEMU user mode exposes the host filesystem. Sysfs topology, cache sizes
 and device-tree identity are not guest hardware validation. MIPS Linux
-can report HWCAP without an IRIX inventory. IA-64 has no qemu-user target.
+tests overlay synthetic /proc and /sys data using QEMU -L. The mips64el
+job also builds a MIPS III executable for the Loongson-2F CPU model. IA-64 has no qemu-user target.
 The shared Python extension also runs on native x86-64 and AArch64.
 
 QEMU Python checks

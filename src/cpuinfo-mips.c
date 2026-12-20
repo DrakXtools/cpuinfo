@@ -24,6 +24,7 @@
 
 #ifdef __linux__
 #include <sys/auxv.h>
+#include <limits.h>
 #endif
 #if defined __sgi
 #include <invent.h>
@@ -201,11 +202,152 @@ struct mips_cpuinfo {
   uint32_t frequency;
   int vendor;
   const char *model;
+#ifdef __linux__
+  char name[256];
+#endif
   cpuinfo_list_t caches;
   uint32_t features[CPUINFO_FEATURES_SZ_(MIPS)];
 };
 
 typedef struct mips_cpuinfo mips_cpuinfo_t;
+
+#ifdef __linux__
+/* Linux prints only the revision byte of PRId (arch/mips/kernel/proc.c).
+   Never pass that byte to the IRIX implementation-ID lookup. */
+static const char *mips_core(const char *model)
+{
+  static const struct { const char *prefix, *core; } ids[] = {
+    { "ICT Loongson-2 V0.2", "Loongson 2E" },
+    { "ICT Loongson-2 V0.3", "Loongson 2F" },
+    { "ICT Loongson-2", "Loongson 2" },
+    { "ICT Loongson-3", "Loongson 3" },
+    { "Loongson-2K", "Loongson 2K" },
+    { "MIPS 24Kc", "24Kc" }, { "MIPS 24Kf", "24Kf" },
+    { "MIPS 24KEc", "24KEc" }, { "MIPS 34Kc", "34Kc" },
+    { "MIPS 74Kc", "74Kc" }, { "MIPS 1004Kc", "1004Kc" },
+    { "MIPS 1074Kc", "1074Kc" }, { "MIPS interAptiv", "interAptiv" },
+    { "Cavium Octeon III", "Octeon III" }, { "Cavium Octeon II", "Octeon II" },
+    { "Cavium Octeon+", "Octeon+" }, { "Cavium Octeon", "Octeon" }
+  };
+  for (size_t i = 0; i < sizeof(ids)/sizeof(ids[0]); ++i) {
+    size_t n = strlen(ids[i].prefix);
+    if (!strncmp(model, ids[i].prefix, n) && (!model[n] || model[n] == ' '))
+      return ids[i].core;
+  }
+  return NULL;
+}
+
+static void mips_proc(struct cpuinfo *cpu, FILE *file)
+{
+  mips_cpuinfo_t *arch = cpu->opaque;
+  char line[512];
+  bool seen = false, fpu = false;
+  /* Prefer a 64-bit ISA when the kernel also lists its 32-bit subset. */
+  static const struct { const char *name; bool wide; } levels[] = {
+    { "mips1", false }, { "mips2", false }, { "mips32r1", false },
+    { "mips32r2", false }, { "mips32r5", false }, { "mips32r6", false },
+    { "mips3", true }, { "mips4", true }, { "mips5", true },
+    { "mips64r1", true }, { "mips64r2", true }, { "mips64r5", true },
+    { "mips64r6", true }
+  };
+  int level = -1;
+  while (fgets(line, sizeof(line), file)) {
+    char *colon = strchr(line, ':');
+    if (!colon) continue;
+    *colon++ = 0;
+    char *end = colon - 1;
+    while (end > line && (end[-1] == ' ' || end[-1] == '\t')) *--end = 0;
+    char *value = colon + strspn(colon, " \t");
+    value[strcspn(value, "\r\n")] = 0;
+    if (!strcmp(line, "processor")) {
+      if (seen) break;
+      seen = true;
+    } else if (!strcmp(line, "cpu model")) {
+      if (!*value || strlen(value) >= sizeof(arch->name)) continue;
+      strcpy(arch->name, value);
+      arch->model = arch->name;
+      if (strstr(value, " FPU V")) fpu = true;
+    } else if (!strcmp(line, "isa") || !strcmp(line, "Options implemented")) {
+      char *save;
+      for (char *p = strtok_r(value, " \t", &save); p; p = strtok_r(NULL, " \t", &save)) {
+        if (!strcmp(line, "isa")) {
+          for (int i = level + 1; i < (int)(sizeof(levels)/sizeof(levels[0])); ++i)
+            if (!strcmp(p, levels[i].name)) level = i;
+        } else if (!strcmp(p, "fpu")) fpu = true;
+      }
+    }
+  }
+  if (!arch->model) return;
+  if (!strncmp(arch->model, "MIPS ", 5)) arch->vendor = CPUINFO_VENDOR_MIPS;
+  else if (!strncmp(arch->model, "ICT Loongson", 12) ||
+           !strncmp(arch->model, "Loongson", 8)) arch->vendor = CPUINFO_VENDOR_LOONGSON;
+  else if (!strncmp(arch->model, "Cavium ", 7)) arch->vendor = CPUINFO_VENDOR_CAVIUM;
+  cpu->microarchitecture = mips_core(arch->model);
+  if (fpu) cpuinfo_feature_set_bit(cpu, CPUINFO_FEATURE_MIPS_FPU);
+  if (level >= 0) {
+    cpu->isa_level = levels[level].name;
+    if (levels[level].wide)
+      cpuinfo_feature_set_bit(cpu, CPUINFO_FEATURE_64BIT);
+  }
+}
+
+static void mips_caps(struct cpuinfo *cpu, unsigned long caps)
+{
+  /* Bit order from Linux arch/mips/include/uapi/asm/hwcap.h. */
+  static const int features[] = {
+    CPUINFO_FEATURE_MIPS_R6, CPUINFO_FEATURE_MIPS_MSA, CPUINFO_FEATURE_MIPS_CRC32,
+    CPUINFO_FEATURE_MIPS_MIPS16, CPUINFO_FEATURE_MIPS_MDMX, CPUINFO_FEATURE_MIPS_MIPS3D,
+    CPUINFO_FEATURE_MIPS_SMARTMIPS, CPUINFO_FEATURE_MIPS_DSP, CPUINFO_FEATURE_MIPS_DSP2,
+    CPUINFO_FEATURE_MIPS_DSP3, CPUINFO_FEATURE_MIPS_MIPS16E2,
+    CPUINFO_FEATURE_MIPS_LOONGSON_MMI, CPUINFO_FEATURE_MIPS_LOONGSON_EXT,
+    CPUINFO_FEATURE_MIPS_LOONGSON_EXT2, CPUINFO_FEATURE_MIPS_LOONGSON_CPUCFG
+  };
+  for (size_t i = 0; i < sizeof(features)/sizeof(features[0]); ++i)
+    if (caps & (1UL << i)) cpuinfo_feature_set_bit(cpu, features[i]);
+  if (caps & ((1UL << 1) | (1UL << 4) | (1UL << 11)))
+    cpuinfo_feature_set_bit(cpu, CPUINFO_FEATURE_SIMD);
+  if (sizeof(void *) == 8) cpuinfo_feature_set_bit(cpu, CPUINFO_FEATURE_64BIT);
+}
+
+static int mips_cache_kib(const char *s)
+{
+  if (!s || *s < '0' || *s > '9') return 0;
+  char *end;
+  unsigned long n = strtoul(s, &end, 10);
+  int scale = *end == 'M' ? 1024 : 1;
+  if (*end != 'K' && *end != 'M') return 0;
+  if (end[1] && strcmp(end + 1, "\n")) return 0;
+  return n > INT_MAX / (unsigned long)scale ? 0 : (int)n * scale;
+}
+
+static cpuinfo_list_t mips_caches(void)
+{
+  cpuinfo_list_t list = NULL;
+  for (int i = 0; i < 32; ++i) {
+    char path[96];
+    snprintf(path, sizeof(path), "devices/system/cpu/cpu0/cache/index%d/level", i);
+    int level = read_sys_int_str(path);
+    if (level < 0) break;
+    snprintf(path, sizeof(path), "devices/system/cpu/cpu0/cache/index%d/type", i);
+    char *kind = read_sys_str(path);
+    if (!kind) continue;
+    kind[strcspn(kind, "\n")] = 0;
+    int type = !strcmp(kind, "Instruction") ? CPUINFO_CACHE_TYPE_CODE :
+               !strcmp(kind, "Data") ? CPUINFO_CACHE_TYPE_DATA :
+               !strcmp(kind, "Unified") ? CPUINFO_CACHE_TYPE_UNIFIED : -1;
+    free(kind);
+    snprintf(path, sizeof(path), "devices/system/cpu/cpu0/cache/index%d/size", i);
+    char *size = read_sys_str(path);
+    cpuinfo_cache_descriptor_t desc = { type, level, mips_cache_kib(size) };
+    free(size);
+    if (type >= 0 && level > 0 && desc.size && cpuinfo_list_insert(&list, &desc) < 0) {
+      cpuinfo_list_clear(&list);
+      break;
+    }
+  }
+  return list;
+}
+#endif
 
 // Initialize arch-dependent cpuinfo datastructure
 static int cpuinfo_arch_init(mips_cpuinfo_t *acip)
@@ -319,6 +461,25 @@ int cpuinfo_arch_new(struct cpuinfo *cip)
 	return -1;
   }
   cip->opaque = p;
+  cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_MIPS);
+#ifdef __linux__
+  FILE *file = fopen("/proc/cpuinfo", "r");
+  if (file) {
+    mips_proc(cip, file);
+    fclose(file);
+  }
+  unsigned long caps = getauxval(AT_HWCAP);
+  /* QEMU 10.0 advertises R6 on its pre-R6 Loongson 2E/2F models. */
+  if (cip->microarchitecture && (!strcmp(cip->microarchitecture, "Loongson 2E") ||
+                                 !strcmp(cip->microarchitecture, "Loongson 2F")))
+    caps &= ~1UL;
+  mips_caps(cip, caps);
+  /* qemu-user may expose the host's /proc and /sys. */
+  if (p->model) {
+    int khz = read_sys_int_str("devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq");
+    if (khz > 0) p->frequency = khz / 1000;
+  }
+#endif
   return 0;
 }
 
@@ -342,7 +503,12 @@ int cpuinfo_dump(struct cpuinfo *cip, FILE *out)
   if (acip == NULL)
 	return -1;
 
+#ifdef __linux__
+  fprintf(out, "AT_HWCAP: %lx\n", getauxval(AT_HWCAP));
+  if (acip->model) fprintf(out, "cpu model: %s\n", acip->model);
+#else
   fprintf(out, "prid %08x\n", acip->prid);
+#endif
   return 0;
 }
 
@@ -380,12 +546,18 @@ int cpuinfo_arch_get_socket(struct cpuinfo *cip)
 // Get number of cores per CPU package
 int cpuinfo_arch_get_cores(struct cpuinfo *cip)
 {
+#ifdef __linux__
+  if (((mips_cpuinfo_t *)cip->opaque)->model) return cpuinfo_linux_topology(1);
+#endif
   return -1;
 }
 
 // Get number of threads per CPU core
 int cpuinfo_arch_get_threads(struct cpuinfo *cip)
 {
+#ifdef __linux__
+  if (((mips_cpuinfo_t *)cip->opaque)->model) return cpuinfo_linux_topology(0);
+#endif
   return -1;
 }
 
@@ -393,6 +565,9 @@ int cpuinfo_arch_get_threads(struct cpuinfo *cip)
 cpuinfo_list_t cpuinfo_arch_get_caches(struct cpuinfo *cip)
 {
   mips_cpuinfo_t *arch = cip->opaque;
+#ifdef __linux__
+  if (arch->model) return mips_caches();
+#endif
   cpuinfo_list_t list = arch->caches;
   arch->caches = NULL;
   return list;
@@ -413,19 +588,5 @@ uint32_t *cpuinfo_arch_feature_table(struct cpuinfo *cip, int feature)
 // Returns 1 if CPU supports the specified feature
 int cpuinfo_arch_has_feature(struct cpuinfo *cip, unsigned long feature)
 {
-  if (!cpuinfo_feature_get_bit(cip, CPUINFO_FEATURE_MIPS)) {
-	cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_MIPS);
-#ifdef __linux__
-    unsigned long caps = getauxval(AT_HWCAP);
-    if (sizeof(void *) == 8) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_64BIT);
-    if (caps & 1UL) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_MIPS_R6);
-    if (caps & 2UL) {
-        cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_MIPS_MSA);
-        cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_SIMD);
-    }
-    if (caps & (1UL << 7)) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_MIPS_DSP);
-#endif
-  }
-
   return cpuinfo_feature_get_bit(cip, feature);
 }

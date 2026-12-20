@@ -140,8 +140,8 @@ Cache levels report bytes or None. Trace cache counts are in micro-ops.
 Topology describes the package and threads per core, with 1 as the historic
 fallback when unavailable. Logical CPU count is system-wide. Linux NUMA
 IDs come from sysfs. Virtualization exposes flags, not hypervisor identity.
-Unknown microarchitectures return None. Free-threaded CPython 3.13+ is opted in for x86, ARM, RISC-V and
-LoongArch. Legacy backends with process-wide probes retain the GIL.
+Unknown microarchitectures return None. Free-threaded CPython 3.13+ is opted in for x86, ARM, RISC-V,
+LoongArch and the Linux PowerPC and MIPS backends. Legacy backends with process-wide probes retain the GIL.
 
 Feature semantics
 -----------------
@@ -205,4 +205,20 @@ exercises IDs independently of the host, including unknown IDs.
 QEMU user mode exposes the host filesystem. Sysfs topology, cache sizes
 and device-tree identity are not guest hardware validation. MIPS Linux
 can report HWCAP without an IRIX inventory. IA-64 has no qemu-user target.
-Python integration runs separately on native x86-64 and AArch64.
+The shared Python extension runs on native x86-64 and AArch64.
+
+QEMU Python checks
+------------------
+Each target also runs CPython 3.14 with and without the GIL. Use a clean
+checkout and a dedicated, writable CPython 3.14.2 source tree per target.
+Put native python3.14, zig and the qemu-user binaries on PATH.
+
+    PY_SRC=/path/to/Python-3.14.2 sh tests/qemu-python.sh arm free
+    PY_SRC=/path/to/Python-3.14.2 sh tests/qemu-python.sh arm gil
+
+The guest builds link the same CPUInfo.c and libcpuinfo.a into a minimal
+static interpreter. CPUInfo.py is imported from the checkout. The tests
+check the interpreter mode before and after import, snapshot ownership,
+JSON, endian flags and concurrent access from four threads. They do not
+test guest wheel installation or dynamic linking. No PYTHON_GIL override
+is used, so an extension that re-enables the GIL fails the free-threaded job.

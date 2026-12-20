@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [arm, aarch64, riscv32, riscv64, loongarch64, ppc, ppc64, ppc64le, mips, mips64, i386, x86_64]
+        arch: &qemu_arches [arm, aarch64, riscv32, riscv64, loongarch64, ppc, ppc64, ppc64le, mips, mips64, i386, x86_64]
     steps:
       - uses: actions/checkout@v6
       - name: Install QEMU user-mode emulators and cross compiler
@@ -83,3 +83,63 @@ jobs:
         run: PY_SRC=/tmp/Python-3.14.2 sh tests/qemu-python.sh ${{ matrix.arch }} free
       - name: Test standard CPython under QEMU
         run: PY_SRC=/tmp/Python-3.14.2 sh tests/qemu-python.sh ${{ matrix.arch }} gil
+  qemu-dynamic:
+    runs-on: ubuntu-24.04
+    container: python:3.14-trixie
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: *qemu_arches
+    steps:
+      - uses: actions/checkout@v6
+      - name: Prepare cross compiler and guest loader
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends qemu-user file make binutils llvm-19
+          python -m pip install --no-cache-dir ziglang==0.17.1 uv
+          export PATH="$(python -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent)'):$HOME/.local/bin:$PATH"
+          echo "$PATH" >> "$GITHUB_PATH"
+          uv python install 3.10 3.11 3.12 3.13 3.15
+          curl -fsSL --connect-timeout 10 --retry 2 https://deb.debian.org/debian/pool/main/m/musl/musl_1.2.5.orig.tar.gz -o musl.tar.gz ||
+            curl -fsSL --connect-timeout 10 --retry 3 https://musl.libc.org/releases/musl-1.2.5.tar.gz -o musl.tar.gz
+          echo 'a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4  musl.tar.gz' | sha256sum -c -
+          tar -xzf musl.tar.gz
+          sh tests/qemu-loader.sh ${{ matrix.arch }}
+      - name: Fetch and verify CPython sources
+        id: sources
+        run: |
+          while read -r digest archive; do
+            version=${archive#Python-}
+            version=${version%.tar.xz}
+            curl -fsSL --retry 3 "https://www.python.org/ftp/python/$version/$archive" -o "$archive"
+            echo "$digest  $archive" | sha256sum -c -
+            tar -xJf "$archive"
+          done < tests/cpython.sha256
+      - name: Load extension on 3.10 (gil)
+        if: "!cancelled() && steps.sources.outcome == 'success'"
+        run: sh tests/qemu-dynamic.sh ${{ matrix.arch }} 3.10 gil
+      - name: Load extension on 3.11 (gil)
+        if: "!cancelled() && steps.sources.outcome == 'success'"
+        run: sh tests/qemu-dynamic.sh ${{ matrix.arch }} 3.11 gil
+      - name: Load extension on 3.12 (gil)
+        if: "!cancelled() && steps.sources.outcome == 'success'"
+        run: sh tests/qemu-dynamic.sh ${{ matrix.arch }} 3.12 gil
+      - name: Load extension on 3.13 (gil)
+        if: "!cancelled() && steps.sources.outcome == 'success'"
+        run: sh tests/qemu-dynamic.sh ${{ matrix.arch }} 3.13 gil
+      - name: Load extension on 3.13 (free)
+        if: "!cancelled() && steps.sources.outcome == 'success'"
+        run: sh tests/qemu-dynamic.sh ${{ matrix.arch }} 3.13 free
+      - name: Load extension on 3.14 (gil)
+        if: "!cancelled() && steps.sources.outcome == 'success'"
+        run: sh tests/qemu-dynamic.sh ${{ matrix.arch }} 3.14 gil
+      - name: Load extension on 3.14 (free)
+        if: "!cancelled() && steps.sources.outcome == 'success'"
+        run: sh tests/qemu-dynamic.sh ${{ matrix.arch }} 3.14 free
+      - name: Load extension on 3.15 (gil)
+        if: "!cancelled() && steps.sources.outcome == 'success'"
+        run: sh tests/qemu-dynamic.sh ${{ matrix.arch }} 3.15 gil
+      - name: Load extension on 3.15 (free)
+        if: "!cancelled() && steps.sources.outcome == 'success'"
+        run: sh tests/qemu-dynamic.sh ${{ matrix.arch }} 3.15 free

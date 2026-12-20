@@ -1,7 +1,7 @@
 #!/bin/sh
 # Run from the repository root. Each CI job has its own checkout.
 set -eu
-. ./tests/qemu-target.sh
+. ./tests/qemu-static.sh
 $CC $CFLAGS -std=gnu23 -Isrc tests/native.c libcpuinfo.a -o native
 "$RUNNER" ./native
 "$RUNNER" ./cpuinfo

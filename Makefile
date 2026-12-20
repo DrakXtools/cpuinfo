@@ -84,7 +84,7 @@ libcpuinfo_so_LDFLAGS	= -dynamiclib \
 			  -compatibility_version $(libcpuinfo_so_major).$(libcpuinfo_so_minor) \
 			  -current_version $(libcpuinfo_so_VERSION)
 endif
-libcpuinfo_so_OBJECTS	= $(libcpuinfo_a_SOURCES:%.c=%.os)
+libcpuinfo_so_OBJECTS	= $(libcpuinfo_a_SOURCES:%.c=%.pic.o)
 
 libcpuinfo_module	= $(libcpuinfo_so)
 ifeq ($(libcpuinfo_a_needs_PIC),yes)
@@ -244,7 +244,7 @@ changelog.commit:
 %.o: $(SRC_PATH)/src/%.c $(wildcard $(SRC_PATH)/src/*.h) config.h
 	$(CC) -c $< -o $@ $(CPPFLAGS) $(CFLAGS) $(CSTD)
 
-%.os: $(SRC_PATH)/src/%.c $(wildcard $(SRC_PATH)/src/*.h) config.h
+%.pic.o: $(SRC_PATH)/src/%.c $(wildcard $(SRC_PATH)/src/*.h) config.h
 	$(CC) -c $< -o $@ $(CPPFLAGS) $(CFLAGS) $(CSTD) $(PIC_CFLAGS)
 
 $(libcpuinfo_a): $(libcpuinfo_a_OBJECTS)

@@ -16,10 +16,4 @@ case "$arch" in
 esac
 
 export RUNNER=qemu-$arch
-export CC="${ZIG:-zig} cc -target $target -static"
-export CFLAGS="-O2"
-export LDFLAGS="-O2"
-"$RUNNER" --version
-./configure --target-cpu="$cpu" --enable-static --with-c-standard=gnu23
-grep -qx '#define HAVE_DESIGNATED_INITIALIZERS 1' config.h
-make -j2 AR="${ZIG:-zig} ar" RANLIB="${ZIG:-zig} ranlib"
+export CC="${ZIG:-zig} cc -target $target"

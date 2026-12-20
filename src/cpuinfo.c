@@ -98,8 +98,12 @@ static void print_cpuinfo(struct cpuinfo *cip, FILE *out)
 	int max;
   } features_bits[] = {
 	{ CPUINFO_FEATURE_COMMON + 1, CPUINFO_FEATURE_COMMON_MAX },
+#if defined(__aarch64__)
+    { CPUINFO_FEATURE_AARCH64_BEGIN, CPUINFO_FEATURE_AARCH64_MAX },
+#else
     { cpuinfo_feature_architecture, cpuinfo_feature_architecture_max },
-#if defined(__arm__) || defined(__aarch64__)
+#endif
+#if defined(__arm__)
 	{ CPUINFO_FEATURE_ARM_CRYPTO_BEGIN, CPUINFO_FEATURE_ARM_CRYPTO_MAX },
 #endif
 	{ -1, 0 }

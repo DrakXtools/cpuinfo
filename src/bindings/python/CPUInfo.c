@@ -57,7 +57,7 @@ static PyObject *snapshot(PyObject *module, PyObject *unused)
                      CPUINFO_FEATURE_COMMON_MAX) < 0 ||
         add_features(cpu, arch, usable, cpuinfo_feature_architecture + 1,
                      cpuinfo_feature_architecture_max) < 0) goto done;
-#if defined(__arm__) || defined(__aarch64__)
+#if defined(__arm__)
     if (add_features(cpu, arch, usable, CPUINFO_FEATURE_ARM_CRYPTO_BEGIN + 1,
                      CPUINFO_FEATURE_ARM_CRYPTO_MAX) < 0) goto done;
 #endif

@@ -20,6 +20,8 @@ class TestCPUInfo(unittest.TestCase):
         flags = {line.split()[0] for line in lines if line.strip()
                  and not line.strip().startswith("[")}
         cpu = CPUInfo()
+        if cpu.microarchitecture:
+            self.assertIn("Microarchitecture: " + cpu.microarchitecture, output)
         self.assertEqual(flags, set(cpu.features["general"]) |
                          set(cpu.features["architecture"]))
         self.assertLessEqual(cpu.usable_features, flags)

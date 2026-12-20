@@ -3,6 +3,7 @@
 #include "sysdeps.h"
 #include "cpuinfo.h"
 #include "cpuinfo-private.h"
+#include "cpuinfo-uarch.h"
 #include <sys/auxv.h>
 
 #ifdef __riscv
@@ -31,6 +32,9 @@ int cpuinfo_arch_new(cpuinfo_t *cpu)
     if (sizeof(void *) == 8) cpuinfo_feature_set_bit(cpu, CPUINFO_FEATURE_64BIT);
     unsigned long caps = getauxval(AT_HWCAP);
 #ifdef __riscv
+    char *compatible = read_sys_str("devices/system/cpu/cpu0/of_node/compatible");
+    cpu->microarchitecture = cpuinfo_decode_riscv(compatible);
+    free(compatible);
     /* Linux uses the letter's alphabetical position as its HWCAP index. */
     static const char letters[] = "IMAFDCV";
     for (int i = 0; letters[i]; ++i)
@@ -38,6 +42,12 @@ int cpuinfo_arch_new(cpuinfo_t *cpu)
             cpuinfo_feature_set_bit(cpu, CPUINFO_FEATURE_RISCV_I + i);
     if (caps & (1UL << ('V' - 'A'))) cpuinfo_feature_set_bit(cpu, CPUINFO_FEATURE_SIMD);
 #else
+    /* Linux HWCAP_LOONGARCH_CPUCFG permits reading the processor ID. */
+    if (caps & 1UL) {
+        unsigned long prid;
+        __asm__ volatile ("cpucfg %0, $zero" : "=r"(prid));
+        cpu->microarchitecture = cpuinfo_decode_loongarch((uint32_t)prid);
+    }
     if (caps & (1UL << 4)) cpuinfo_feature_set_bit(cpu, CPUINFO_FEATURE_LOONGARCH_LSX);
     if (caps & (1UL << 5)) cpuinfo_feature_set_bit(cpu, CPUINFO_FEATURE_LOONGARCH_LASX);
     if (caps & (3UL << 4)) cpuinfo_feature_set_bit(cpu, CPUINFO_FEATURE_SIMD);

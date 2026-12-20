@@ -27,6 +27,7 @@
 #endif
 #include "cpuinfo.h"
 #include "cpuinfo-private.h"
+#include "cpuinfo-uarch.h"
 
 #define DEBUG 1
 #include "debug.h"
@@ -1483,29 +1484,5 @@ const char *cpuinfo_get_microarchitecture(cpuinfo_t *cip)
     if (!cip || !cpuinfo_has_cpuid()) return NULL;
     uint32_t sig;
     cpuid(1, &sig, NULL, NULL, NULL);
-    unsigned family = (sig >> 8) & 15;
-    unsigned model = ((sig >> 12) & 0xf0) | ((sig >> 4) & 15);
-    if (family == 15) family += (sig >> 20) & 255;
-    if (cpuinfo_get_vendor(cip) == CPUINFO_VENDOR_INTEL && family == 6) {
-        switch (model) {
-        case 0x3c: case 0x3f: case 0x45: case 0x46: return "Haswell";
-        case 0x4e: case 0x5e: return "Skylake";
-        case 0x6a: case 0x6c: case 0x7d: case 0x7e: return "Ice Lake";
-        case 0x8c: case 0x8d: return "Tiger Lake";
-        case 0x97: case 0x9a: return "Alder Lake";
-        case 0xb7: case 0xba: case 0xbf: return "Raptor Lake";
-        case 0x8f: return "Sapphire Rapids";
-        case 0xcf: return "Emerald Rapids";
-        }
-    }
-    if (cpuinfo_get_vendor(cip) == CPUINFO_VENDOR_AMD) {
-        if (family == 0x17 && (model == 0x31 || model == 0x71)) return "Zen 2";
-        if (family == 0x19) {
-            switch (model >> 4) {
-            case 0: case 2: case 4: case 5: return "Zen 3";
-            case 1: case 6: case 7: return "Zen 4";
-            }
-        }
-    }
-    return NULL;
+    return cpuinfo_decode_x86(cpuinfo_get_vendor(cip), sig);
 }

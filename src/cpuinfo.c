@@ -40,6 +40,8 @@ static void print_cpuinfo(struct cpuinfo *cip, FILE *out)
 
   fprintf(out, "Processor Information\n");
 
+  const char *uarch = cpuinfo_get_microarchitecture(cip);
+  if (uarch) fprintf(out, "  Microarchitecture: %s\n", uarch);
   const char *level = cpuinfo_get_isa_level(cip);
   if (level) fprintf(out, "  ISA level: %s\n", level);
   fprintf(out, "  Model: %s", cpuinfo_get_model(cip));

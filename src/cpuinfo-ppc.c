@@ -32,6 +32,7 @@
 #include <sys/types.h>
 #include "cpuinfo.h"
 #include "cpuinfo-private.h"
+#include "cpuinfo-uarch.h"
 
 #if defined __APPLE__ && defined __MACH__
 #include <mach-o/arch.h>
@@ -675,8 +676,10 @@ static int cpuinfo_arch_init(ppc_cpuinfo_t *acip)
   }
 #endif
 
-  if (acip->pvr == 0)
-	return -1;
+#ifndef __linux__
+  if (acip->pvr == 0) return -1;
+#endif
+  /* Linux can still provide HWCAP when PVR and Open Firmware are absent. */
 
   return 0;
 }
@@ -692,6 +695,7 @@ int cpuinfo_arch_new(struct cpuinfo *cip)
 	return -1;
   }
   cip->opaque = p;
+  cip->microarchitecture = cpuinfo_decode_pvr(p->pvr);
   return 0;
 }
 
@@ -759,7 +763,8 @@ int cpuinfo_arch_get_vendor(struct cpuinfo *cip)
 {
   const ppc_spec_t *spec = get_ppc_spec(cip);
   if (spec)
-	return spec->vendor;
+    return spec->vendor;
+  if (cip->microarchitecture) return CPUINFO_VENDOR_IBM;
 
   return CPUINFO_VENDOR_UNKNOWN;
 }
@@ -768,6 +773,7 @@ int cpuinfo_arch_get_vendor(struct cpuinfo *cip)
 char *cpuinfo_arch_get_model(struct cpuinfo *cip)
 {
   const ppc_spec_t *spec = get_ppc_spec(cip);
+  if (cip->microarchitecture) return strdup(cip->microarchitecture);
   if (spec && spec->model) {
 	char *model = (char *)malloc(strlen(spec->model) + 1);
 	if (model == NULL)

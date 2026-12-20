@@ -39,6 +39,8 @@ jobs:
           gcc-14 -std=${{ matrix.dialect }} -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I. -Isrc \
             tests/native.c src/{cpuinfo-common,cpuinfo-x86,debug}.c -o native
           ASAN_OPTIONS=detect_leaks=1 ./native
+          gcc-14 -std=${{ matrix.dialect }} -Wall -Werror -Isrc tests/uarch.c -o uarch
+          ./uarch
   gnu2y:
     runs-on: ubuntu-24.04
     container: gcc:16
@@ -52,3 +54,23 @@ jobs:
           make check-python
           gcc -std=gnu2y -I. -Isrc tests/native.c -L. -lcpuinfo -o native
           LD_LIBRARY_PATH=. ./native
+          gcc -std=gnu2y -Isrc tests/uarch.c -o uarch
+          ./uarch
+  qemu:
+    runs-on: ubuntu-24.04
+    container: python:3.13-trixie
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm, aarch64, riscv32, riscv64, loongarch64, ppc, ppc64, ppc64le, mips, mips64, i386, x86_64]
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install QEMU user-mode emulators and cross compiler
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends qemu-user file make
+          python -m pip install --no-cache-dir ziglang==0.17.1
+          python -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent)' >> "$GITHUB_PATH"
+      - name: Run library and CLI under QEMU
+        run: sh tests/qemu.sh ${{ matrix.arch }}

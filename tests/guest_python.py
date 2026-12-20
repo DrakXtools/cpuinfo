@@ -17,7 +17,6 @@ def gil_enabled():
     return sys._is_gil_enabled()
 
 
-
 assert gil_enabled() == expected_gil
 assert "gil" not in sys._xoptions
 

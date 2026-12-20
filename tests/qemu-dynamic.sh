@@ -30,6 +30,9 @@ export ZIG_GLOBAL_CACHE_DIR="$build/zig-global" ZIG_LOCAL_CACHE_DIR="$build/zig-
 export CC="$CC -dynamic" AR="${ZIG:-zig} ar" RANLIB="${ZIG:-zig} ranlib"
 export READELF="$(command -v readelf)"
 export CFLAGS="-O1 -g0" LDFLAGS="-O1" PKG_CONFIG=false
+# QEMU user mode can return ENOMEM for every page in musl's main-stack
+# mremap probe. Use CPython's portable stack bounds instead.
+export ac_cv_func_pthread_getattr_np=no
 export ac_cv_file__dev_ptmx=yes ac_cv_file__dev_ptc=no ac_cv_buggy_getaddrinfo=no
 unset PYTHON_GIL PYTHONOPTIMIZE PYTHONHOME PYTHONPATH
 "$src/configure" "$@"
@@ -37,4 +40,10 @@ SOURCE_DATE_EPOCH=$(stat -c %Y "$src/configure") make -s -j4 python EXTRA_CFLAGS
 suffix=$(sed -n 's/^EXT_SUFFIX=[[:space:]]*//p' Makefile)
 make -C "$root" python CC="$CC" PY_BUILD="$build/mod" PY_INCLUDE="$src/Include -I$build" PY_SUFFIX="$suffix"
 readelf -d "$build/mod/_cpuinfo_native$suffix" | grep -F "Shared library: [libcpuinfo.so.1]"
-PYTHONPATH="$src/Lib:$build/mod" timeout 180 "$RUNNER" "$root/loader/lib/libc.so" --library-path "$root" ./python -BS -Werror::RuntimeWarning "$root/tests/guest_python.py" "$cpu" "$mode" "$version" "$build/mod/_cpuinfo_native$suffix"
+# Let QEMU map the executable first, so the loader cannot occupy its address.
+interp=$(readelf -l ./python | sed -n 's/.*Requesting program interpreter: \(.*\)\]/\1/p')
+case $interp in
+    /lib/ld-musl-*.so.1) ln -sf libc.so "$root/loader$interp" ;;
+    *) echo "Unexpected interpreter $interp" >&2; exit 1 ;;
+esac
+PYTHONPATH="$src/Lib:$build/mod" timeout 180 "$RUNNER" -L "$root/loader" -E LD_LIBRARY_PATH="$root" ./python -BS -Werror::RuntimeWarning "$root/tests/guest_python.py" "$cpu" "$mode" "$version" "$build/mod/_cpuinfo_native$suffix"

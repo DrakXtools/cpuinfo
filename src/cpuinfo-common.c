@@ -22,7 +22,7 @@
 #include <signal.h>
 #include <setjmp.h>
 #include <assert.h>
-#include <stdalign.h>
+#include <limits.h>
 #include <string.h>
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -44,25 +44,18 @@ cpuinfo_feature_t cpuinfo_feature_common = CPUINFO_FEATURE_COMMON,
 // Returns a new cpuinfo descriptor
 cpuinfo_t *cpuinfo_new(void)
 {
-  cpuinfo_t *cip = (cpuinfo_t *)malloc(sizeof(*cip));
-  if (cip) {
-	cip->vendor = -1;
-	cip->model = NULL;
-	cip->frequency = -1;
-	cip->socket = -1;
-	cip->n_cores = -1;
-	cip->n_threads = -1;
-	cip->cache_info.count = -1;
-	cip->cache_info.descriptors = NULL;
-	cip->opaque = NULL;
-	memset(cip->features, 0, sizeof(cip->features));
-	if (cpuinfo_arch_new(cip) < 0) {
-	  free(cip);
-	  return NULL;
-	}
-	cpuinfo_get_endian(cip);
-  }
-  return cip;
+    cpuinfo_t *cip = malloc(sizeof(*cip));
+    if (!cip) return NULL;
+    *cip = (cpuinfo_t){
+        .vendor = -1, .frequency = -1, .socket = -1,
+        .n_cores = -1, .n_threads = -1, .cache_info.count = -1
+    };
+    if (cpuinfo_arch_new(cip) < 0) {
+        free(cip);
+        return NULL;
+    }
+    cpuinfo_get_endian(cip);
+    return cip;
 }
 
 // Release the cpuinfo descriptor and all allocated data
@@ -78,20 +71,19 @@ void cpuinfo_destroy(cpuinfo_t *cip)
   }
 }
 
-void cpuinfo_get_endian(cpuinfo_t *cip) {
-    union _dbswap {
-	uint32_t ui;
-	unsigned char uc[4];
-    };
-    static union _dbswap orderedbytes = { .ui = 0x11223344 };
-
-    if(orderedbytes.uc[0] == 0x44)
-	cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_LITTLE_ENDIAN);
-    else if(orderedbytes.uc[0] == 0x11)
-	cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_BIG_ENDIAN);
-    else if(orderedbytes.uc[0] == 0x22)
-	cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_MIDDLE_ENDIAN);
-
+void cpuinfo_get_endian(cpuinfo_t *cip)
+{
+#if defined(CPUINFO_HAVE_STDBIT) && __STDC_ENDIAN_NATIVE__ == __STDC_ENDIAN_LITTLE__
+    cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_LITTLE_ENDIAN);
+#elif defined(CPUINFO_HAVE_STDBIT) && __STDC_ENDIAN_NATIVE__ == __STDC_ENDIAN_BIG__
+    cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_BIG_ENDIAN);
+#else
+    const uint32_t value = 0x11223344;
+    const unsigned char first = *(const unsigned char *)&value;
+    if (first == 0x44) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_LITTLE_ENDIAN);
+    if (first == 0x11) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_BIG_ENDIAN);
+    if (first == 0x22) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_MIDDLE_ENDIAN);
+#endif
 }
 
 // Get processor vendor ID 
@@ -217,7 +209,11 @@ const cpuinfo_cache_t *cpuinfo_get_caches(cpuinfo_t *cip)
 	return NULL;
   if (cip->cache_info.count < 0) {
 	int count = 0;
-	cpuinfo_cache_descriptor_t *descs = NULL;
+#ifdef CPUINFO_HAVE_C23
+        typeof_unqual(*cip->cache_info.descriptors) *descs = nullptr;
+#else
+        cpuinfo_cache_descriptor_t *descs = NULL;
+#endif
 	cpuinfo_list_t caches_list = cpuinfo_arch_get_caches(cip);
 	if (caches_list) {
 	  int i;
@@ -226,7 +222,7 @@ const cpuinfo_cache_t *cpuinfo_get_caches(cpuinfo_t *cip)
 		++count;
 		p = p->next;
 	  }
-	  if ((descs = (cpuinfo_cache_descriptor_t *)malloc(count * sizeof(*descs))) != NULL) {
+	  if ((descs = calloc(count, sizeof(*descs))) != NULL) {
 		p = caches_list;
 		for (i = 0; i < count; i++) {
 		  memcpy(&descs[i], p->data, sizeof(*descs));
@@ -396,7 +392,14 @@ typedef struct {
 } cpuinfo_feature_string_t;
 
 
-#define constexpr(exp) const alignas(exp) exp
+#ifdef CPUINFO_HAVE_C23
+#define FEATURE_COUNT(name) \
+    static constexpr size_t n_##name = sizeof(name) / sizeof((name)[0]); \
+    static_assert(n_##name <= CPUINFO_FEATURE_MASK + 1)
+#else
+#define FEATURE_COUNT(name) \
+    static const size_t n_##name = sizeof(name) / sizeof((name)[0])
+#endif
 
 #ifdef HAVE_DESIGNATED_INITIALIZERS
 #define DEFINE_(ID, NAME, DETAIL) \
@@ -416,7 +419,7 @@ static const cpuinfo_feature_string_t common_feature_strings[] = {
   DEFINE_(BIG_ENDIAN,		"bigendian",	"Big endian"),
 };
 
-static constexpr(int) n_common_feature_strings = sizeof(common_feature_strings) / sizeof(common_feature_strings[0]);
+FEATURE_COUNT(common_feature_strings);
 
 static const cpuinfo_feature_string_t x86_feature_strings[] = {
   DEFINE_(X86,			"[x86]",	"-- x86-specific features --"),
@@ -527,7 +530,7 @@ static const cpuinfo_feature_string_t x86_feature_strings[] = {
   DEFINE_(X86_SYSCALL, "syscall", "SYSCALL and SYSRET"),
 };
 
-static constexpr(int) n_x86_feature_strings = sizeof(x86_feature_strings) / sizeof(x86_feature_strings[0]);
+FEATURE_COUNT(x86_feature_strings);
 
 static const cpuinfo_feature_string_t ia64_feature_strings[] = {
   DEFINE_(IA64,			"[ia64]",	"-- ia64-specific features --"),
@@ -536,7 +539,7 @@ static const cpuinfo_feature_string_t ia64_feature_strings[] = {
   DEFINE_(IA64_AO,		"ao",		"16-byte atomic operations"),
 };
 
-static constexpr(int) n_ia64_feature_strings = sizeof(ia64_feature_strings) / sizeof(ia64_feature_strings[0]);
+FEATURE_COUNT(ia64_feature_strings);
 
 static const cpuinfo_feature_string_t ppc_feature_strings[] = {
   DEFINE_(PPC,			"[ppc]",	"-- ppc-specific features --"),
@@ -552,7 +555,7 @@ static const cpuinfo_feature_string_t ppc_feature_strings[] = {
   DEFINE_(PPC_ARCH_3_1, "arch_3_1", "PPC ARCH-3-1 extension"),
 };
 
-static constexpr(int) n_ppc_feature_strings = sizeof(ppc_feature_strings) / sizeof(ppc_feature_strings[0]);
+FEATURE_COUNT(ppc_feature_strings);
 
 static const cpuinfo_feature_string_t riscv_feature_strings[] = {
   DEFINE_(RISCV, "[riscv]", "RISCV features"),
@@ -564,18 +567,20 @@ static const cpuinfo_feature_string_t riscv_feature_strings[] = {
   DEFINE_(RISCV_C, "c", "RISCV C extension"),
   DEFINE_(RISCV_V, "v", "RISCV V extension"),
 };
+FEATURE_COUNT(riscv_feature_strings);
 
 static const cpuinfo_feature_string_t loongarch_feature_strings[] = {
   DEFINE_(LOONGARCH, "[loongarch]", "LOONGARCH features"),
   DEFINE_(LOONGARCH_LSX, "lsx", "LOONGARCH LSX extension"),
   DEFINE_(LOONGARCH_LASX, "lasx", "LOONGARCH LASX extension"),
 };
+FEATURE_COUNT(loongarch_feature_strings);
 
 static const cpuinfo_feature_string_t mips_feature_strings[] = {
   DEFINE_(MIPS,			"[mips]",	"-- mips-specific features --"),
 };
 
-static constexpr(int) n_mips_feature_strings = sizeof(mips_feature_strings) / sizeof(mips_feature_strings[0]);
+FEATURE_COUNT(mips_feature_strings);
 
 static const cpuinfo_feature_string_t arm_feature_strings[] = {
   DEFINE_(ARM_BEGIN,		"[arm]",	"-- arm-specific features --"),
@@ -604,7 +609,7 @@ static const cpuinfo_feature_string_t arm_feature_strings[] = {
   DEFINE_(ARM_IDIV,	 	"idiv",		"IDIV instructions, both ARM and Thumb mode"),
 };
 
-static constexpr(int) n_arm_feature_strings = sizeof(arm_feature_strings) / sizeof(arm_feature_strings[0]);
+FEATURE_COUNT(arm_feature_strings);
 
 static const cpuinfo_feature_string_t aarch64_feature_strings[] = {
   DEFINE_(AARCH64_BEGIN,	"[aarch64]",	"-- aarch64-specific features --"),
@@ -629,7 +634,7 @@ static const cpuinfo_feature_string_t aarch64_feature_strings[] = {
   DEFINE_(AARCH64_SME, "sme", "AARCH64 SME extension"),
 };
 
-static constexpr(int) n_aarch64_feature_strings = sizeof(aarch64_feature_strings) / sizeof(aarch64_feature_strings[0]);
+FEATURE_COUNT(aarch64_feature_strings);
 
 static const cpuinfo_feature_string_t arm_crypto_feature_strings[] = {
   DEFINE_(ARM_CRYPTO_BEGIN,	"[crypto]",	"-- cryptographic features --"),
@@ -640,13 +645,14 @@ static const cpuinfo_feature_string_t arm_crypto_feature_strings[] = {
   DEFINE_(ARM_CRYPTO_CRC32, 	"crc32",	"CRC32 instruction extensions"),
 };
 
-static constexpr(int) n_arm_crypto_feature_strings = sizeof(arm_crypto_feature_strings) / sizeof(arm_crypto_feature_strings[0]);
+FEATURE_COUNT(arm_crypto_feature_strings);
 
 #undef DEFINE_
+#undef FEATURE_COUNT
 
 static const cpuinfo_feature_string_t *cpuinfo_feature_string_ptr(int feature)
  {
-  int fss = -1;
+  size_t fss = 0;
   const cpuinfo_feature_string_t *fsp = NULL;
   switch (feature & CPUINFO_FEATURE_ARCH) {
   case CPUINFO_FEATURE_COMMON:
@@ -667,11 +673,11 @@ static const cpuinfo_feature_string_t *cpuinfo_feature_string_ptr(int feature)
 	break;
   case CPUINFO_FEATURE_RISCV:
     fsp = riscv_feature_strings;
-    fss = sizeof(riscv_feature_strings) / sizeof(*fsp);
+    fss = n_riscv_feature_strings;
     break;
   case CPUINFO_FEATURE_LOONGARCH:
     fsp = loongarch_feature_strings;
-    fss = sizeof(loongarch_feature_strings) / sizeof(*fsp);
+    fss = n_loongarch_feature_strings;
     break;
   case CPUINFO_FEATURE_MIPS:
 	fsp = mips_feature_strings;
@@ -695,7 +701,7 @@ static const cpuinfo_feature_string_t *cpuinfo_feature_string_ptr(int feature)
 #ifdef HAVE_DESIGNATED_INITIALIZERS
 	return (feature & CPUINFO_FEATURE_MASK) < fss ? &fsp[feature & CPUINFO_FEATURE_MASK] : NULL;
 #else
-	int i;
+	size_t i;
 	for (i = 0; i < fss; i++) {
 	  if (fsp[i].feature == feature)
 		return &fsp[i];

@@ -47,22 +47,12 @@
 #define attribute_hidden
 #endif
 
-// Boolean types
 #ifndef __cplusplus
-#ifdef HAVE_STDBOOL_H
 #include <stdbool.h>
-#else
-#ifndef __bool_true_false_are_defined
-#define __bool_true_false_are_defined 1
-#define bool _Bool
-#ifndef true
-#define true 1
 #endif
-#ifndef false
-#define false 0
-#endif
-#endif
-#endif
+
+#ifdef CPUINFO_HAVE_STDBIT
+#include <stdbit.h>
 #endif
 
 #endif /* SYSDEPS_H */

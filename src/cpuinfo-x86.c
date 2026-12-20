@@ -72,6 +72,16 @@ static void cpuid(uint32_t op, uint32_t *eax, uint32_t *ebx,
     cpuid_count(op, 0, eax, ebx, ecx, edx);
 }
 
+/* CPUID vendor bytes are in EBX, EDX, ECX order. A char buffer need
+ * not have the alignment required by a uint32_t pointer. */
+static void cpuid_vendor(uint32_t leaf, uint32_t *level, char vendor[13])
+{
+    uint32_t words[3];
+    cpuid(leaf, level, &words[0], &words[2], &words[1]);
+    memcpy(vendor, words, sizeof(words));
+    vendor[12] = '\0';
+}
+
 // Arch-dependent data
 struct x86_cpuinfo {
   uint32_t features[CPUINFO_FEATURES_SZ_(X86)];
@@ -105,7 +115,7 @@ int cpuinfo_dump(struct cpuinfo *cip, FILE *out)
   uint32_t eax, ebx, ecx, edx;
 
   char v[13] = { 0, };
-  cpuid(0, &cpuid_level, (uint32_t *)&v[0], (uint32_t *)&v[8], (uint32_t *)&v[4]);
+  cpuid_vendor(0, &cpuid_level, v);
   fprintf(out, "Vendor ID string: '%s'\n", v);
   fprintf(out, "\n");
 
@@ -167,7 +177,7 @@ int cpuinfo_arch_get_vendor(struct cpuinfo *cip)
   int vendor = -1;
 
   char v[13] = { 0, };
-  cpuid(0, NULL, (uint32_t *)&v[0], (uint32_t *)&v[8], (uint32_t *)&v[4]);
+  cpuid_vendor(0, NULL, v);
 
   if (!strcmp(v, "GenuineIntel"))
 	vendor = CPUINFO_VENDOR_INTEL;
@@ -191,7 +201,7 @@ int cpuinfo_arch_get_vendor(struct cpuinfo *cip)
 	uint32_t cpuid_level;
 	cpuid(0x80000000, &cpuid_level, NULL, NULL, NULL);
 	if ((cpuid_level & 0xffff0000) == 0x80000000) {
-	  cpuid(0x80000000, NULL, (uint32_t *)&v[0], (uint32_t *)&v[8], (uint32_t *)&v[4]);
+	  cpuid_vendor(0x80000000, NULL, v);
 	  if (!strcmp(v, "TransmetaCPU"))
 		vendor = CPUINFO_VENDOR_TRANSMETA;
 	}

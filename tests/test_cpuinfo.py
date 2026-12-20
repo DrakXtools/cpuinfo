@@ -23,6 +23,17 @@ class TestCPUInfo(unittest.TestCase):
         self.assertEqual(flags, set(cpu.features["general"]) |
                          set(cpu.features["architecture"]))
         self.assertLessEqual(cpu.usable_features, flags)
+        self.assertEqual(flags & {"littleendian", "bigendian", "middleendian"},
+                         {sys.byteorder + "endian"})
+        if cpu.architecture == "aarch64" and sys.platform == "linux":
+            import ctypes
+            getauxval = ctypes.CDLL(None).getauxval
+            getauxval.argtypes = [ctypes.c_ulong]
+            getauxval.restype = ctypes.c_ulong
+            caps = getauxval(16)  # AT_HWCAP
+            for bit, name in enumerate(("fp", "asimd", "evtstrm", "aes", "pmull",
+                                        "sha1", "sha2", "crc32", "atomics")):
+                self.assertEqual(name in flags, bool(caps & (1 << bit)), name)
         self.assertFalse(cpu.supports("no-such-extension"))
         self.assertFalse(cpu.supports("amx_tile"))
         if cpu.supports("avx2"):

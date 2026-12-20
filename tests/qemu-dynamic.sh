@@ -39,6 +39,11 @@ unset PYTHON_GIL PYTHONOPTIMIZE PYTHONHOME PYTHONPATH
 SOURCE_DATE_EPOCH=$(stat -c %Y "$src/configure") make -s -j4 python EXTRA_CFLAGS=-Wno-date-time
 suffix=$(sed -n 's/^EXT_SUFFIX=[[:space:]]*//p' Makefile)
 make -C "$root" python CC="$CC" PY_BUILD="$build/mod" PY_INCLUDE="$src/Include -I$build" PY_SUFFIX="$suffix"
+# In 3.12 pathlib imports urllib.parse, which imports the math extension.
+if [ "$version" = 3.12 ]; then
+    make -s "Modules/math$suffix" EXTRA_CFLAGS=-Wno-date-time
+    cp "Modules/math$suffix" mod/
+fi
 readelf -d "$build/mod/_cpuinfo_native$suffix" | grep -F "Shared library: [libcpuinfo.so.1]"
 # Let QEMU map the executable first, so the loader cannot occupy its address.
 interp=$(readelf -l ./python | sed -n 's/.*Requesting program interpreter: \(.*\)\]/\1/p')

@@ -101,7 +101,8 @@ jobs:
           export PATH="$(python -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent)'):$HOME/.local/bin:$PATH"
           echo "$PATH" >> "$GITHUB_PATH"
           uv python install 3.10 3.11 3.12 3.13 3.15
-          curl -fsSL --retry 3 https://musl.libc.org/releases/musl-1.2.5.tar.gz -o musl.tar.gz
+          curl -fsSL --connect-timeout 10 --retry 2 https://deb.debian.org/debian/pool/main/m/musl/musl_1.2.5.orig.tar.gz -o musl.tar.gz ||
+            curl -fsSL --connect-timeout 10 --retry 3 https://musl.libc.org/releases/musl-1.2.5.tar.gz -o musl.tar.gz
           echo 'a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4  musl.tar.gz' | sha256sum -c -
           tar -xzf musl.tar.gz
           sh tests/qemu-loader.sh ${{ matrix.arch }}

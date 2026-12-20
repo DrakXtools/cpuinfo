@@ -4,22 +4,38 @@ import sys
 if not __debug__:
     raise RuntimeError("Guest checks require Python assertions")
 
-arch, mode = sys.argv[1:]
+arch, mode, *dynamic = sys.argv[1:]
 expected_gil = mode == "gil"
 assert mode in ("gil", "free")
-assert sys.version_info[:2] == (3, 14)
-assert sys._is_gil_enabled() == expected_gil
+version = dynamic[0] if dynamic else "3.14"
+assert sys.version_info[:2] == tuple(map(int, version.split(".")))
+
+
+def gil_enabled():
+    if sys.version_info < (3, 13):
+        return True
+    return sys._is_gil_enabled()
+
+
+
+assert gil_enabled() == expected_gil
 assert "gil" not in sys._xoptions
 
 import _cpuinfo_native
-assert _cpuinfo_native.__spec__.origin == "built-in"
-assert sys._is_gil_enabled() == expected_gil
+if dynamic:
+    from importlib.machinery import ExtensionFileLoader
+    assert isinstance(_cpuinfo_native.__loader__, ExtensionFileLoader)
+    assert _cpuinfo_native.__spec__.origin == dynamic[1]
+    assert "_cpuinfo_native" not in sys.builtin_module_names
+else:
+    assert _cpuinfo_native.__spec__.origin == "built-in"
+assert gil_enabled() == expected_gil
 
 import json
 import threading
 from CPUInfo import CPUInfo
 
-assert sys._is_gil_enabled() == expected_gil
+assert gil_enabled() == expected_gil
 shared = CPUInfo()
 assert shared.architecture == arch
 assert shared.supports(sys.byteorder + "endian")
@@ -43,7 +59,7 @@ def exercise(index):
         flags["general"].clear()
         assert cpu.features["general"]
         assert json.loads(cpu.to_json())["features"] == cpu.features
-        assert sys._is_gil_enabled() == expected_gil
+        assert gil_enabled() == expected_gil
     finished[index] = True
 
 
@@ -52,6 +68,6 @@ for thread in threads:
     thread.start()
 for thread in threads:
     thread.join()
-assert all(finished) and sys._is_gil_enabled() == expected_gil
-print(f"PASS {arch} CPython {sys.version.split()[0]} GIL={sys._is_gil_enabled()} "
-      f"workers={workers} byteorder={sys.byteorder}")
+assert all(finished) and gil_enabled() == expected_gil
+print(f"PASS {arch} CPython {sys.version.split()[0]} GIL={gil_enabled()} "
+      f"workers={workers} byteorder={sys.byteorder} module={_cpuinfo_native.__spec__.origin}")

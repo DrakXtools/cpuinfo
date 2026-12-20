@@ -205,7 +205,7 @@ exercises IDs independently of the host, including unknown IDs.
 QEMU user mode exposes the host filesystem. Sysfs topology, cache sizes
 and device-tree identity are not guest hardware validation. MIPS Linux
 can report HWCAP without an IRIX inventory. IA-64 has no qemu-user target.
-The shared Python extension runs on native x86-64 and AArch64.
+The shared Python extension also runs on native x86-64 and AArch64.
 
 QEMU Python checks
 ------------------
@@ -216,9 +216,22 @@ Put native python3.14, zig and the qemu-user binaries on PATH.
     PY_SRC=/path/to/Python-3.14.2 sh tests/qemu-python.sh arm free
     PY_SRC=/path/to/Python-3.14.2 sh tests/qemu-python.sh arm gil
 
-The guest builds link the same CPUInfo.c and libcpuinfo.a into a minimal
+The static guest builds link the same CPUInfo.c and libcpuinfo.a into a minimal
 static interpreter. CPUInfo.py is imported from the checkout. The tests
 check the interpreter mode before and after import, snapshot ownership,
 JSON, endian flags and concurrent access from four threads. They do not
-test guest wheel installation or dynamic linking. No PYTHON_GIL override
+test guest wheel installation. No PYTHON_GIL override
 is used, so an extension that re-enables the GIL fails the free-threaded job.
+
+For dynamic loading every QEMU target builds CPython 3.10 through 3.15,
+plus free-threaded 3.13 through 3.15. The interpreter exports Python symbols.
+The extension is built separately with the guest headers and ABI suffix.
+CI verifies its dependency on libcpuinfo.so.1 and checks the extension
+loader and absolute module path inside the guest.
+
+To reproduce, extract musl 1.2.5 and the CPython tarball matching
+tests/cpython.sha256 into a clean checkout. Install a native interpreter
+of the same minor version and binutils alongside the tools listed above.
+
+    sh tests/qemu-loader.sh arm
+    sh tests/qemu-dynamic.sh arm 3.13 free

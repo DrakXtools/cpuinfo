@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 # Use the same target and static archive as the CLI tests.
-. ./tests/qemu-target.sh
+. ./tests/qemu-static.sh
 root=$PWD
 src=${PY_SRC:?path to CPython source}
 mode=${2:?gil or free}

@@ -32,7 +32,7 @@ if [ "$arch" = mips64el ]; then
     "$RUNNER" -cpu Loongson-3A4000 ./guest "$cpu"
     # The generic MIPS64r2 binary cannot run on a MIPS III Loongson 2F.
     $CC -mcpu=mips3 -static -O2 -std=gnu23 -I. -Isrc tests/mips.c \
-        src/cpuinfo-common.c src/cpuinfo-mips.c src/debug.c -o "$root/2f"
+        src/cpuinfo-common.c src/cpuinfo-linux.c src/cpuinfo-mips.c src/debug.c -o "$root/2f"
     "$RUNNER" -cpu Loongson-2F -L "$root" "$root/2f" gdium
 fi
 cache 0 1 Instruction 999999999999999999999M

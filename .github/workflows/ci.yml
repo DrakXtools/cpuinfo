@@ -35,6 +35,8 @@ jobs:
           CC=gcc-14 ./configure --with-c-standard=${{ matrix.dialect }} --enable-static --enable-python
           grep -qx 'CSTD=-std=${{ matrix.dialect }}' config.mak
           make check-python
+          make libcpuinfo.a
+          CC=gcc-14 CSTD=-std=${{ matrix.dialect }} sh tests/linux-cache.sh native
       - run: |
           gcc-14 -std=${{ matrix.dialect }} -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I. -Isrc \
             tests/native.c src/{cpuinfo-common,cpuinfo-x86,debug}.c -o native

@@ -117,6 +117,11 @@ extern uint32_t *cpuinfo_arch_feature_table(struct cpuinfo *cip, int feature) at
 extern int cpuinfo_arch_has_feature(struct cpuinfo *cip, unsigned long feature) attribute_hidden;
 
 
+#ifdef __linux__
+extern cpuinfo_list_t cpuinfo_linux_caches(void) attribute_hidden;
+/* Private path-based entry point for deterministic sysfs regression tests. */
+extern cpuinfo_list_t cpuinfo_linux_caches_from(const char *path) attribute_hidden;
+#endif
 extern int cpuinfo_linux_topology(int cores) attribute_hidden;
 extern int read_sys_int(const char *syspath) attribute_hidden;
 

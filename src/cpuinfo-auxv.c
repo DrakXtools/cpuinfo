@@ -77,4 +77,8 @@ int cpuinfo_arch_get_frequency(cpuinfo_t *cpu)
 int cpuinfo_arch_get_socket(cpuinfo_t *cpu) { return -1; }
 int cpuinfo_arch_get_cores(cpuinfo_t *cpu) { return cpuinfo_linux_topology(1); }
 int cpuinfo_arch_get_threads(cpuinfo_t *cpu) { return cpuinfo_linux_topology(0); }
-cpuinfo_list_t cpuinfo_arch_get_caches(cpuinfo_t *cpu) { return NULL; }
+cpuinfo_list_t cpuinfo_arch_get_caches(cpuinfo_t *cpu)
+{
+    (void)cpu;
+    return cpuinfo_linux_caches();
+}

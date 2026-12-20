@@ -231,7 +231,7 @@ loader and absolute module path inside the guest.
 
 To reproduce, extract musl 1.2.5 and the CPython tarball matching
 tests/cpython.sha256 into a clean checkout. Install a native interpreter
-of the same minor version and binutils alongside the tools listed above.
+of the same minor version, llvm-objcopy-19 and binutils alongside the tools listed above.
 
     sh tests/qemu-loader.sh arm
     sh tests/qemu-dynamic.sh arm 3.13 free

@@ -96,7 +96,7 @@ jobs:
       - name: Prepare cross compiler and guest loader
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends qemu-user file make binutils
+          apt-get install -y --no-install-recommends qemu-user file make binutils llvm-19
           python -m pip install --no-cache-dir ziglang==0.17.1 uv
           export PATH="$(python -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent)'):$HOME/.local/bin:$PATH"
           echo "$PATH" >> "$GITHUB_PATH"

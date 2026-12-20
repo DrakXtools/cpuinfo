@@ -17,6 +17,10 @@ echo 'int main(void) { return 0; }' > probe.c
 $CC -dynamic probe.c -o probe
 set -- "$ZIG_GLOBAL_CACHE_DIR"/o/*/libcompiler_rt.a
 test "$#" = 1 && test -f "$1" || exit 1
-LIBCC="$1" "$root/musl-1.2.5/configure" --target="$host" --disable-static
+# Hidden weak libc fallbacks from compiler-rt can hide musl's public
+# definitions at link time. Keep the compiler helpers (__*) available.
+readelf -Ws "$1" | awk '$5 == "WEAK" && $6 == "HIDDEN" && $8 !~ /^_/ {print $8}' > private.txt
+llvm-objcopy-19 --localize-symbols=private.txt "$1" private.a
+LIBCC="$PWD/private.a" "$root/musl-1.2.5/configure" --target="$host" --disable-static
 make -s -j4 lib/libc.so
 "$RUNNER" lib/libc.so ./probe

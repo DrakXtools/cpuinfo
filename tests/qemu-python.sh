@@ -26,5 +26,6 @@ unset PYTHON_GIL PYTHONOPTIMIZE PYTHONHOME PYTHONPATH
 "$src/configure" --build="$(CC=cc "$src/config.guess")" --host="$host" \
     --with-build-python="$(command -v python3.14)" --without-ensurepip \
     --disable-test-modules ${flag:+"$flag"}
-make -s -j4 python
+# CPython records its build timestamp. Zig treats __DATE__ and __TIME__ as errors.
+SOURCE_DATE_EPOCH=$(stat -c %Y "$src/configure") make -s -j4 python EXTRA_CFLAGS=-Wno-date-time
 PYTHONPATH="$src/Lib:$root/src/bindings/python" timeout 180 "$RUNNER" ./python -BS -Werror::RuntimeWarning "$root/tests/guest_python.py" "$cpu" "$mode"

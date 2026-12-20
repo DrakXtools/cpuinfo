@@ -81,6 +81,27 @@ Author
 Gwenole Beauchesne,
 <gb.public@free.fr>
 
+C dialect and portability
+-------------------------
+Configure selects GNU23, then GNU17 or GNU11 for older compilers. Set CC
+or --with-cc to choose the compiler before running configure. The selection
+applies to the library, CLI and Python extension built through make.
+
+    CC=gcc ./configure --enable-python --enable-shared
+    make check-python
+
+To test a specific dialect, use --with-c-standard=gnu23, gnu17, gnu11
+or gnu2y. A forced mode fails if the compiler rejects it. GNU2y is an
+experimental CI target and is never selected automatically. Run configure
+again when changing toolchains. Check config.mak for CSTD and config.h
+for CPUINFO_HAVE_C23 and CPUINFO_HAVE_STDBIT.
+
+The compiler and libc are probed independently. Where available, constexpr
+and static_assert check feature table sizes, typeof_unqual derives the
+writable cache descriptor type, and stdbit.h supplies byte order and ARM
+capability bit scanning. Older toolchains retain portable alternatives.
+The public header marks cpuinfo_new() as nodiscard for modern consumers.
+
 Modern Python bindings (Linux, CPython 3.10–3.15)
 --------------------------------------------------
 Build and test from the repository root with Python development headers:
@@ -95,9 +116,9 @@ For a local session without installation:
     export LD_LIBRARY_PATH="$PWD:${LD_LIBRARY_PATH:-}"
     export PYTHONPATH="$PWD/src/bindings/python/build/lib"
 
-For a wheel, install the matching library and headers first, or use:
+Build a wheel with the configured compiler and dialect in src/bindings/python/build/wheels:
 
-    CPPFLAGS="-I$PWD/src" LDFLAGS="-L$PWD" python3 -m pip wheel ./src/bindings/python
+    make python.wheel PYTHON=python3
 
 The wheel dynamically links libcpuinfo.so.1 in shared builds. The loader must
 find this revision of libcpuinfo. No library is bundled in that case.

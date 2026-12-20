@@ -131,6 +131,22 @@ uint32_t *cpuinfo_arch_feature_table(struct cpuinfo *cip, int feature)
   return NULL;
 }
 
+/* These contiguous ranges follow Linux AT_HWCAP bit order. */
+static void set_hwcap_range(cpuinfo_t *cip, int first, unsigned long bits)
+{
+    while (bits) {
+#ifdef CPUINFO_HAVE_STDBIT
+        unsigned offset = stdc_trailing_zeros(bits);
+#else
+        unsigned offset = 0;
+        for (unsigned long value = bits; !(value & 1UL); value >>= 1)
+            ++offset;
+#endif
+        cpuinfo_feature_set_bit(cip, first + offset);
+        bits &= bits - 1;
+    }
+}
+
 int cpuinfo_arch_has_feature(struct cpuinfo *cip, unsigned long feature)
 {
     if (!cpuinfo_feature_get_bit(cip, cpuinfo_feature_architecture)) {
@@ -139,9 +155,7 @@ int cpuinfo_arch_has_feature(struct cpuinfo *cip, unsigned long feature)
         cpuinfo_feature_set_bit(cip, cpuinfo_feature_architecture);
         cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_ARM_CRYPTO_BEGIN);
 #ifdef __arm__
-        for (int i = 0; i < 22; ++i)
-            if (caps & (1UL << i))
-                cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_ARM_SWP + i);
+        set_hwcap_range(cip, CPUINFO_FEATURE_ARM_SWP, caps & ((1UL << 22) - 1));
         if ((caps & (3UL << 17)) == (3UL << 17))
             cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_ARM_IDIV);
         unsigned long crypto = caps2;
@@ -149,18 +163,14 @@ int cpuinfo_arch_has_feature(struct cpuinfo *cip, unsigned long feature)
 #else
         cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_AARCH64_BEGIN);
         cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_64BIT);
-        for (int i = 0; i < 16; ++i)
-            if (caps & (1UL << i))
-                cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_AARCH64_FP + i);
+        set_hwcap_range(cip, CPUINFO_FEATURE_AARCH64_FP, caps & ((1UL << 16) - 1));
         if (caps & (1UL << 22)) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_AARCH64_SVE);
         if (caps2 & (1UL << 1)) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_AARCH64_SVE2);
         if (caps2 & (1UL << 23)) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_AARCH64_SME);
         unsigned long crypto = caps >> 3;
         int simd = caps & (1UL << 1);
 #endif
-        for (int i = 0; i < 5; ++i)
-            if (crypto & (1UL << i))
-                cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_ARM_CRYPTO_AES + i);
+        set_hwcap_range(cip, CPUINFO_FEATURE_ARM_CRYPTO_AES, crypto & ((1UL << 5) - 1));
         if (crypto & 15) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_CRYPTO);
         if (simd) {
             cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_SIMD);

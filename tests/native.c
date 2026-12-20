@@ -1,5 +1,5 @@
 #include <assert.h>
-#include <stdio.h>
+#include <stdint.h>
 #include <string.h>
 #include "cpuinfo.h"
 
@@ -9,6 +9,11 @@ int main(void)
     for (int n = 0; n < 100; ++n) {
         cpuinfo_t *cpu = cpuinfo_new();
         assert(cpu);
+        const uint32_t word = 0x11223344;
+        unsigned char first = *(const unsigned char *)&word;
+        assert(cpuinfo_has_feature(cpu, CPUINFO_FEATURE_LITTLE_ENDIAN) == (first == 0x44));
+        assert(cpuinfo_has_feature(cpu, CPUINFO_FEATURE_BIG_ENDIAN) == (first == 0x11));
+        assert(cpuinfo_has_feature(cpu, CPUINFO_FEATURE_MIDDLE_ENDIAN) == (first == 0x22));
         assert(cpuinfo_get_model(cpu));
         assert(cpuinfo_get_caches(cpu));
         assert(cpuinfo_get_cores(cpu) > 0 && cpuinfo_get_threads(cpu) > 0);

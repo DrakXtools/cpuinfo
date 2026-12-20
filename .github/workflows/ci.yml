@@ -7,7 +7,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm]
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
         python: ['3.10', '3.11', '3.12', '3.13', '3.13t', '3.14', '3.14t', '3.15', '3.15t']
     runs-on: ${{ matrix.os }}
     steps:
@@ -15,14 +15,40 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
-      - run: ./configure --enable-python --enable-shared
+      - run: |
+          command -v gcc-14 || (sudo apt-get update && sudo apt-get install -y gcc-14)
+          CC=gcc-14 ./configure --enable-python --enable-shared
+          grep -qx 'CSTD=-std=gnu23' config.mak
+          grep -qx '#define CPUINFO_HAVE_C23 1' config.h
+          grep -qx '#define CPUINFO_HAVE_STDBIT 1' config.h
       - run: PYTHONMALLOC=debug make check-python PYTHON=python
   native:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        dialect: [gnu11, gnu17, gnu23]
     steps:
       - uses: actions/checkout@v6
-      - run: ./configure --enable-static --enable-python && make
       - run: |
-          gcc -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I. -Isrc \
+          command -v gcc-14 || (sudo apt-get update && sudo apt-get install -y gcc-14)
+          CC=gcc-14 ./configure --with-c-standard=${{ matrix.dialect }} --enable-static --enable-python
+          grep -qx 'CSTD=-std=${{ matrix.dialect }}' config.mak
+          make check-python
+      - run: |
+          gcc-14 -std=${{ matrix.dialect }} -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I. -Isrc \
             tests/native.c src/{cpuinfo-common,cpuinfo-x86,debug}.c -o native
           ASAN_OPTIONS=detect_leaks=1 ./native
+  gnu2y:
+    runs-on: ubuntu-24.04
+    container: gcc:16
+    steps:
+      - uses: actions/checkout@v6
+      - run: apt-get update && apt-get install -y --no-install-recommends python3-dev file
+      - run: |
+          CC=gcc ./configure --with-c-standard=gnu2y --enable-shared --enable-python
+          grep -qx 'CSTD=-std=gnu2y' config.mak
+          grep -qx '#define CPUINFO_HAVE_C23 1' config.h
+          make check-python
+          gcc -std=gnu2y -I. -Isrc tests/native.c -L. -lcpuinfo -o native
+          LD_LIBRARY_PATH=. ./native

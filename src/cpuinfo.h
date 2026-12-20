@@ -21,6 +21,8 @@
 #ifndef CPUINFO_H
 #define CPUINFO_H
 
+#include <stdio.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -29,6 +31,10 @@ extern "C" {
 typedef struct cpuinfo cpuinfo_t;
 
 // Returns a new cpuinfo descriptor
+#if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202000L) || \
+    (defined(__cplusplus) && __cplusplus >= 201703L)
+[[nodiscard]]
+#endif
 extern cpuinfo_t *cpuinfo_new(void);
 
 // Release the cpuinfo descriptor and all allocated data

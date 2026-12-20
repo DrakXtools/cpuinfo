@@ -577,6 +577,9 @@ static const cpuinfo_feature_string_t loongarch_feature_strings[] = {
 FEATURE_COUNT(loongarch_feature_strings);
 
 static const cpuinfo_feature_string_t mips_feature_strings[] = {
+  DEFINE_(MIPS_R6, "r6", "MIPS Release 6"),
+  DEFINE_(MIPS_MSA, "msa", "MIPS SIMD Architecture"),
+  DEFINE_(MIPS_DSP, "dsp", "MIPS DSP extension"),
   DEFINE_(MIPS,			"[mips]",	"-- mips-specific features --"),
 };
 
@@ -806,7 +809,10 @@ int cpuinfo_can_use_feature(cpuinfo_t *cip, int feature)
 }
 
 const char *cpuinfo_get_isa_level(cpuinfo_t *cip) { return NULL; }
-const char *cpuinfo_get_microarchitecture(cpuinfo_t *cip) { return NULL; }
+const char *cpuinfo_get_microarchitecture(cpuinfo_t *cip)
+{
+    return cip ? cip->microarchitecture : NULL;
+}
 #endif
 
 /* Linux exports a list such as 0-3,8-11 for each topology level. */

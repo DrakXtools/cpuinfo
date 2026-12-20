@@ -181,6 +181,7 @@ echo "Advanced options (experts only):"
 echo "  --source-path=PATH          path of source code [$source_path]"
 echo "  --with-c-standard=STD       auto (gnu23, gnu17, gnu11), or force one of those or gnu2y"
 echo "  --with-cc=CC                use C compiler CC [$cc]"
+echo "  RUNNER=COMMAND              run target probes under an emulator"
 echo "  --target-os=OS              cross-compile for target OS [$target_os]"
 echo "  --target-cpu=CPU            cross-compile for target CPU [$target_cpu]"
 echo "  --install-stripped          strip libraries and binaries [$install_stripped]"
@@ -281,7 +282,7 @@ int main(void) {
 EOF
 has_designated_initializers=no
 if $cc $CFLAGS $LDFLAGS $TMPC -o $TMPE >/dev/null 2>&1; then
-    if $TMPE; then
+    if $RUNNER "$TMPE"; then
 	has_designated_initializers=yes
     fi
 fi
@@ -319,7 +320,7 @@ int main(void) {
 EOF
 has_sigaction=no
 if $cc $CFLAGS $LDFLAGS $TMPC -o $TMPE >/dev/null 2>&1; then
-    if $TMPE; then
+    if $RUNNER "$TMPE"; then
 	has_sigaction=yes
     fi
 fi
@@ -347,7 +348,7 @@ int main(void)
 EOF
 compiler="unknown"
 if $cc $CFLAGS $LDFLAGS $TMPC -o $TMPE >/dev/null 2>&1; then
-    compiler=`$TMPE`
+    compiler=`$RUNNER "$TMPE"`
 fi
 rm -f $TMPC $TMPE
 

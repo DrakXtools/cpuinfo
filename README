@@ -140,8 +140,7 @@ Cache levels report bytes or None. Trace cache counts are in micro-ops.
 Topology describes the package and threads per core, with 1 as the historic
 fallback when unavailable. Logical CPU count is system-wide. Linux NUMA
 IDs come from sysfs. Virtualization exposes flags, not hypervisor identity.
-Microarchitecture covers selected Intel and AMD models and otherwise returns
-None. Free-threaded CPython 3.13+ is opted in for x86, ARM, RISC-V and
+Unknown microarchitectures return None. Free-threaded CPython 3.13+ is opted in for x86, ARM, RISC-V and
 LoongArch. Legacy backends with process-wide probes retain the GIL.
 
 Feature semantics
@@ -162,3 +161,48 @@ ARM backend includes SVE, SVE2 and SME on AArch64. RISC-V uses AT_HWCAP
 for I/M/A/F/D/C/V and LoongArch for LSX/LASX. These two initial backends
 do not enumerate caches. PowerPC Linux uses HWCAP/HWCAP2 for VSX and
 ISA 3.0/3.1. Cross-compilation alone does not validate hardware detection.
+
+
+Microarchitecture identification
+--------------------------------
+cpuinfo_get_microarchitecture() returns a static string or NULL. Python
+exposes it as CPUInfo().microarchitecture and the CLI prints known names.
+The label is descriptive only. It does not select an ISA or enable flags.
+
+* Intel family/model IDs include Core, Atom, Xeon and Xeon Phi. Shared
+  signatures such as family 6 model 0x55 use a combined label. Hybrid
+  processors report the platform family rather than a per-core type.
+* AMD Zen generations 1 through 6 follow Linux family/model intervals.
+  Zen includes Zen+. Unknown intervals remain unclassified.
+* AArch64 reads MIDR_EL1 only when Linux exposes HWCAP_CPUID. The
+  implementer and part identify selected Cortex, Neoverse, Apple,
+  Ampere, Qualcomm and Cavium cores. ARM32 uses CPU0's MIDR sysfs file
+  when available. A heterogeneous machine can have multiple core types.
+* POWER6 through POWER12 use the PVR version. LoongArch uses CPUCFG
+  register 0 only if advertised. RISC-V uses CPU0's first device-tree
+  compatible string for selected SiFive, T-Head and SpacemiT cores.
+
+ID references in the Linux source tree:
+  arch/x86/include/asm/intel-family.h and arch/x86/kernel/cpu/amd.c
+  arch/arm/include/asm/cputype.h and arch/arm64/include/asm/cputype.h
+  arch/powerpc/include/asm/reg.h and arch/loongarch/include/asm/cpu.h
+  Documentation/devicetree/bindings/riscv/cpus.yaml
+
+QEMU user-mode checks
+---------------------
+Run in a clean checkout with Zig 0.17.1, make, file and Debian qemu-user:
+
+    sh tests/qemu.sh aarch64
+
+The script configures and builds in place. Use separate checkouts for
+parallel targets. Supported test arguments: arm, aarch64, riscv32,
+riscv64, loongarch64, ppc, ppc64, ppc64le, mips, mips64, i386, x86_64.
+RUNNER lets configure execute target probes under the guest emulator.
+CI runs the static library tests, CLI and guest capability checks.
+Selected CPU profiles also verify actual ID decoding. tests/uarch.c
+exercises IDs independently of the host, including unknown IDs.
+
+QEMU user mode exposes the host filesystem. Sysfs topology, cache sizes
+and device-tree identity are not guest hardware validation. MIPS Linux
+can report HWCAP without an IRIX inventory. IA-64 has no qemu-user target.
+Python integration runs separately on native x86-64 and AArch64.

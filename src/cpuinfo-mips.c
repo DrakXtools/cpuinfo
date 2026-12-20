@@ -22,6 +22,9 @@
 #include "cpuinfo.h"
 #include "cpuinfo-private.h"
 
+#ifdef __linux__
+#include <sys/auxv.h>
+#endif
 #if defined __sgi
 #include <invent.h>
 #include <sys/sbd.h>
@@ -272,8 +275,15 @@ static int cpuinfo_arch_init(mips_cpuinfo_t *acip)
   endinvent_r(isp);
 #endif
 
-  if (acip->prid == 0)
-	return -1;
+  if (!acip->prid) {
+#ifdef __linux__
+    /* Linux user space may have HWCAP but no IRIX inventory or PRId. */
+    return 0;
+#else
+    cpuinfo_list_clear(&caches_list);
+    return -1;
+#endif
+  }
 
   const mips_spec_t *spec = lookup_mips_spec(acip->prid);
   if (spec) {
@@ -405,6 +415,16 @@ int cpuinfo_arch_has_feature(struct cpuinfo *cip, unsigned long feature)
 {
   if (!cpuinfo_feature_get_bit(cip, CPUINFO_FEATURE_MIPS)) {
 	cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_MIPS);
+#ifdef __linux__
+    unsigned long caps = getauxval(AT_HWCAP);
+    if (sizeof(void *) == 8) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_64BIT);
+    if (caps & 1UL) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_MIPS_R6);
+    if (caps & 2UL) {
+        cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_MIPS_MSA);
+        cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_SIMD);
+    }
+    if (caps & (1UL << 7)) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_MIPS_DSP);
+#endif
   }
 
   return cpuinfo_feature_get_bit(cip, feature);

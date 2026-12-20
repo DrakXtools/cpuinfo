@@ -141,7 +141,7 @@ FILES		+= $(wildcard src/*.c)
 FILES		+= $(wildcard src/*.h)
 FILES		+= $(perl_bindings_FILES)
 FILES		+= $(python_bindings_FILES)
-FILES           += $(wildcard tests/*.py tests/*.c)
+FILES           += $(wildcard tests/*.py tests/*.c tests/*.sh)
 
 all: $(TARGETS)
 

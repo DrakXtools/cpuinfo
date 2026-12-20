@@ -29,6 +29,7 @@
 #include <unistd.h>
 #include "cpuinfo.h"
 #include "cpuinfo-private.h"
+#include "cpuinfo-uarch.h"
 
 #define DEBUG 1
 #include "debug.h"
@@ -59,6 +60,21 @@ int cpuinfo_arch_new(struct cpuinfo *cip)
 	return -1;
   memset(p, 0, sizeof(*p));
   cip->opaque = p;
+#ifdef __aarch64__
+  /* Linux emulates user-space MIDR_EL1 reads only with HWCAP_CPUID. */
+  if (getauxval(AT_HWCAP) & (1UL << 11)) {
+    uint64_t midr;
+    __asm__ volatile ("mrs %0, midr_el1" : "=r"(midr));
+    cip->microarchitecture = cpuinfo_decode_midr((uint32_t)midr);
+  }
+#else
+  /* ARM32 cannot read MIDR directly in user mode. */
+  char *midr = read_sys_str("devices/system/cpu/cpu0/regs/identification/midr_el1");
+  if (midr) {
+    cip->microarchitecture = cpuinfo_decode_midr(strtoul(midr, NULL, 0));
+    free(midr);
+  }
+#endif
   return 0;
 
 }

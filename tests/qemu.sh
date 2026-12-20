@@ -8,6 +8,7 @@ $CC $CFLAGS -std=gnu23 -Isrc tests/native.c libcpuinfo.a -o native
 $CC $CFLAGS -std=gnu23 -Isrc tests/guest.c libcpuinfo.a -o guest
 "$RUNNER" ./guest "$cpu"
 case "$arch" in
+    mips|mipsel|mips64|mips64el) sh tests/qemu-mips.sh "$arch" ;;
     aarch64)
         "$RUNNER" -cpu cortex-a53 ./guest "$cpu" Cortex-A53
         "$RUNNER" -cpu cortex-a76 ./guest "$cpu" Cortex-A76

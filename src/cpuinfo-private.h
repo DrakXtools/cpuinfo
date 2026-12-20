@@ -29,6 +29,7 @@ extern "C" {
 		(1 + ((CPUINFO_FEATURE_##NAME##_MAX - CPUINFO_FEATURE_##NAME) / 32))
 
 struct cpuinfo {
+  const char *isa_level; /* static name, never owned */
   const char *microarchitecture; /* static name, never owned */
   int vendor;											// CPU vendor
   char *model;											// CPU model name

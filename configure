@@ -53,6 +53,7 @@ sparc64)
 x86_64|amd64)
     target_cpu="x86_64"
     ;;
+mipsel|mips64el) ;;
 mips|IP27|IP35)
     target_cpu="mips"
     ;;
@@ -106,6 +107,7 @@ case "$opt" in
     target_os=`echo $opt | cut -d '=' -f 2 | tr '[A-Z]' '[a-z]'`
     ;;
 --target-cpu=*)
+    explicit_cpu=yes
     target_cpu=`echo $opt | cut -d '=' -f 2 | sed -e 's/^i.86$/i386/'`
     ;;
 --enable-static)
@@ -191,6 +193,14 @@ exit 1
 fi
 
 # check for libdir name
+# Native Linux uname may omit the MIPS byte order.
+case "$target_cpu:${explicit_cpu:-no}" in
+    mips:no|mips64:no)
+        if echo | $cc $CFLAGS -dM -E -x c - 2>/dev/null | grep -q '__MIPSEL__'; then
+            target_cpu="${target_cpu}el"
+        fi ;;
+esac
+
 if test -z "$libdir"; then
     case $target_os in
     linux)
@@ -208,7 +218,7 @@ if test -z "$libdir"; then
 	;;
     esac
     case $target_cpu:$cpuinfo_64bit_output in
-    ppc64:yes | s390x:yes | sparc64:yes | x86_64:yes | aarch64:yes)
+    mips64:yes | mips64el:yes | ppc64:yes | s390x:yes | sparc64:yes | x86_64:yes | aarch64:yes)
 	libdir="$prefix/lib64"
 	;;
     *)
@@ -519,16 +529,16 @@ elif test "$target_cpu" = "ppc64" ; then
     echo "CPUINFO_ARCH=ppc" >> $config_mak
     echo "#define TARGET_PPC64 1" >> $config_h
     echo "#define TARGET_ARCH \"ppc64\"" >> $config_h
-elif test "$target_cpu" = "mips" ; then
-    echo "ARCH=mips" >> $config_mak
+elif test "$target_cpu" = "mips" || test "$target_cpu" = "mipsel" ; then
+    echo "ARCH=$target_cpu" >> $config_mak
     echo "CPUINFO_ARCH=mips" >> $config_mak
     echo "#define TARGET_MIPS 1" >> $config_h
-    echo "#define TARGET_ARCH \"mips\"" >> $config_h
-elif test "$target_cpu" = "mips64" ; then
-    echo "ARCH=mips64" >> $config_mak
+    echo "#define TARGET_ARCH \"$target_cpu\"" >> $config_h
+elif test "$target_cpu" = "mips64" || test "$target_cpu" = "mips64el" ; then
+    echo "ARCH=$target_cpu" >> $config_mak
     echo "CPUINFO_ARCH=mips" >> $config_mak
     echo "#define TARGET_MIPS64 1" >> $config_h
-    echo "#define TARGET_ARCH \"mips64\"" >> $config_h
+    echo "#define TARGET_ARCH \"$target_cpu\"" >> $config_h
 elif test "$target_cpu" = "ia64" ; then
     echo "ARCH=ia64" >> $config_mak
     echo "CPUINFO_ARCH=ia64" >> $config_mak

@@ -339,6 +339,8 @@ const char *cpuinfo_string_of_vendor(int vendor)
   case CPUINFO_VENDOR_IBM:		str = "IBM";			break;
   case CPUINFO_VENDOR_INTEL:		str = "Intel";			break;
   case CPUINFO_VENDOR_MOTOROLA:		str = "Motorola";		break;
+  case CPUINFO_VENDOR_LOONGSON: str = "Loongson"; break;
+  case CPUINFO_VENDOR_CAVIUM: str = "Cavium"; break;
   case CPUINFO_VENDOR_MIPS:		str = "MIPS Technologies";	break;
   case CPUINFO_VENDOR_NEXTGEN:		str = "NextGen";		break;
   case CPUINFO_VENDOR_NSC:		str = "National Semiconductor";	break;
@@ -580,6 +582,19 @@ static const cpuinfo_feature_string_t mips_feature_strings[] = {
   DEFINE_(MIPS_R6, "r6", "MIPS Release 6"),
   DEFINE_(MIPS_MSA, "msa", "MIPS SIMD Architecture"),
   DEFINE_(MIPS_DSP, "dsp", "MIPS DSP extension"),
+  DEFINE_(MIPS_CRC32, "crc32", "MIPS CRC32 instructions"),
+  DEFINE_(MIPS_MIPS16, "mips16", "MIPS16 compressed instructions"),
+  DEFINE_(MIPS_MDMX, "mdmx", "MIPS Digital Media Extension"),
+  DEFINE_(MIPS_MIPS3D, "mips3d", "MIPS-3D"),
+  DEFINE_(MIPS_SMARTMIPS, "smartmips", "SmartMIPS"),
+  DEFINE_(MIPS_DSP2, "dsp2", "MIPS DSP revision 2"),
+  DEFINE_(MIPS_DSP3, "dsp3", "MIPS DSP revision 3"),
+  DEFINE_(MIPS_MIPS16E2, "mips16e2", "MIPS16e2"),
+  DEFINE_(MIPS_LOONGSON_MMI, "loongson-mmi", "Loongson multimedia instructions"),
+  DEFINE_(MIPS_LOONGSON_EXT, "loongson-ext", "Loongson extensions"),
+  DEFINE_(MIPS_LOONGSON_EXT2, "loongson-ext2", "Loongson extensions 2"),
+  DEFINE_(MIPS_LOONGSON_CPUCFG, "loongson-cpucfg", "Loongson CPU configuration"),
+  DEFINE_(MIPS_FPU, "fpu", "MIPS floating-point unit"),
   DEFINE_(MIPS,			"[mips]",	"-- mips-specific features --"),
 };
 
@@ -808,7 +823,7 @@ int cpuinfo_can_use_feature(cpuinfo_t *cip, int feature)
     return cpuinfo_has_feature(cip, feature);
 }
 
-const char *cpuinfo_get_isa_level(cpuinfo_t *cip) { return NULL; }
+const char *cpuinfo_get_isa_level(cpuinfo_t *cip) { return cip ? cip->isa_level : NULL; }
 const char *cpuinfo_get_microarchitecture(cpuinfo_t *cip)
 {
     return cip ? cip->microarchitecture : NULL;

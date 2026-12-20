@@ -33,8 +33,21 @@ int main(int argc, char **argv)
     CHECK(LOONGARCH_LSX, 4);
     CHECK(LOONGARCH_LASX, 5);
 #elif defined(__mips__)
+    CHECK(MIPS_R6, 0);
     CHECK(MIPS_MSA, 1);
+    CHECK(MIPS_CRC32, 2);
+    CHECK(MIPS_MIPS16, 3);
+    CHECK(MIPS_MDMX, 4);
+    CHECK(MIPS_MIPS3D, 5);
+    CHECK(MIPS_SMARTMIPS, 6);
     CHECK(MIPS_DSP, 7);
+    CHECK(MIPS_DSP2, 8);
+    CHECK(MIPS_DSP3, 9);
+    CHECK(MIPS_MIPS16E2, 10);
+    CHECK(MIPS_LOONGSON_MMI, 11);
+    CHECK(MIPS_LOONGSON_EXT, 12);
+    CHECK(MIPS_LOONGSON_EXT2, 13);
+    CHECK(MIPS_LOONGSON_CPUCFG, 14);
 #elif defined(__i386__) || defined(__x86_64__)
     assert(cpuinfo_has_feature(cpu, CPUINFO_FEATURE_X86_CPUID));
 #else

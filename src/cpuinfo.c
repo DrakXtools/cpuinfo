@@ -40,7 +40,8 @@ static void print_cpuinfo(struct cpuinfo *cip, FILE *out)
 
   fprintf(out, "Processor Information\n");
 
-  int vendor = cpuinfo_get_vendor(cip);
+  const char *level = cpuinfo_get_isa_level(cip);
+  if (level) fprintf(out, "  ISA level: %s\n", level);
   fprintf(out, "  Model: %s", cpuinfo_get_model(cip));
 #ifndef __arch64__
   int freq = cpuinfo_get_frequency(cip);
@@ -92,30 +93,17 @@ static void print_cpuinfo(struct cpuinfo *cip, FILE *out)
   fprintf(out, "\n");
   fprintf(out, "Processor Features\n");
 
-  static const struct {
+  const struct {
 	int base;
 	int max;
   } features_bits[] = {
 	{ CPUINFO_FEATURE_COMMON + 1, CPUINFO_FEATURE_COMMON_MAX },
-#if defined(__i386__) || defined(__x86_64__)
-	{ CPUINFO_FEATURE_X86, CPUINFO_FEATURE_X86_MAX },
-#endif
-#if defined(__ia64__)
-	{ CPUINFO_FEATURE_IA64, CPUINFO_FEATURE_IA64_MAX },
-#endif
-#if defined(__ppc__) || defined(__ppc64__)
-	{ CPUINFO_FEATURE_PPC, CPUINFO_FEATURE_PPC_MAX },
-#endif
-#if defined(__mips__) || defined(__mips64__)
-	{ CPUINFO_FEATURE_MIPS, CPUINFO_FEATURE_MIPS_MAX },
+#if defined(__aarch64__)
+    { CPUINFO_FEATURE_AARCH64_BEGIN, CPUINFO_FEATURE_AARCH64_MAX },
+#else
+    { cpuinfo_feature_architecture, cpuinfo_feature_architecture_max },
 #endif
 #if defined(__arm__)
-	{ CPUINFO_FEATURE_ARM, CPUINFO_FEATURE_ARM_MAX },
-#endif
-#if defined(__aarch64__)
-	{ CPUINFO_FEATURE_AARCH64_BEGIN, CPUINFO_FEATURE_AARCH64_MAX },
-#endif
-#if defined(__arm__) || defined(__aarch64__)
 	{ CPUINFO_FEATURE_ARM_CRYPTO_BEGIN, CPUINFO_FEATURE_ARM_CRYPTO_MAX },
 #endif
 	{ -1, 0 }

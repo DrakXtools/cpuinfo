@@ -1,0 +1,11 @@
+/config.h
+/config.mak
+/cpuinfo
+/libcpuinfo.pc
+/libcpuinfo.so*
+/libcpuinfo.a
+/*.o
+/*.os
+__pycache__/
+*.egg-info/
+src/bindings/python/build/

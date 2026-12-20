@@ -1,243 +1,102 @@
-#include "CPUInfo.h"
-#include <stdio.h>
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Python bindings by Per Øyvind Karlsen
+#define PY_SSIZE_T_CLEAN
+#include <Python.h>
+#include <cpuinfo.h>
 
-static const char __author__[] =
-"The pycpuinfo python module was written by:\n\
-\n\
-Per Øyvind Karlsen <peroyvind@mandriva.org>\n\
-";
-
-PyDoc_STRVAR(CPUInfo_init__doc__,
-"CPUInfo() -> CPUInfo object\n\
-\n\
-Initializes a CPUInfo object holding the cpuinfo descriptor for your CPU.");
-
-static int
-CPUInfo_init(CPUInfoObject *self)
+/* Every call owns a descriptor. No borrowed Python objects survive the call. */
+static int add_features(cpuinfo_t *cpu, PyObject *raw, PyObject *usable,
+                        int first, int end)
 {
-    int i;
-    cpuinfo_feature_t feature;
-
-    self->cip = cpuinfo_new();
-
-    if(self->cip == NULL){
-	PyErr_SetString(PyExc_RuntimeError, "couldn't create new cpuinfo descriptor.");
-	return -1;
+    for (int id = first; id < end; ++id) {
+        if (!cpuinfo_has_feature(cpu, id)) continue;
+        const char *name = cpuinfo_string_of_feature(id);
+        if (!name || name[0] == '[' || name[0] == '<') continue;
+        PyObject *detail = PyUnicode_FromString(cpuinfo_string_of_feature_detail(id));
+        if (!detail) return -1;
+        int rc = PyDict_SetItemString(raw, name, detail);
+        if (!rc && cpuinfo_can_use_feature(cpu, id))
+            rc = PyDict_SetItemString(usable, name, detail);
+        Py_DECREF(detail);
+        if (rc < 0) return -1;
     }
-
-    const cpuinfo_cache_t *ccp = cpuinfo_get_caches(self->cip);
-    self->caches = PyTuple_New(ccp->count);
-
-    if (ccp) {
-	for (i = 0; i < ccp->count; i++) {
-	    const cpuinfo_cache_descriptor_t *ccdp = &ccp->descriptors[i];
-
-	    PyObject *type;
-	    if (ccdp->level == 0 && ccdp->type == CPUINFO_CACHE_TYPE_TRACE)
-		type = PyString_FromString("Instruction trace cache");
-	    else
-		type = PyString_FromFormat("L%d %s cache", ccdp->level, cpuinfo_string_of_cache_type(ccdp->type));
-	    PyObject *cache = PyTuple_Pack(2, type, PyInt_FromLong(ccdp->size*1024));
-	    PyTuple_SetItem(self->caches, i, cache);
-	}
-    }
-
-    self->features = PyDict_New();    
-    PyObject *genFeats = PyDict_New();
-    PyObject *archFeats = PyDict_New();
-    PyDict_SetItemString(self->features, "general", genFeats);
-    PyDict_SetItemString(self->features, "architecture", archFeats);
-
-    for (feature = cpuinfo_feature_common; feature != cpuinfo_feature_architecture_max; feature++) {
-    	if(feature == cpuinfo_feature_common_max)
-	    feature = cpuinfo_feature_architecture;
-	const char *name = cpuinfo_string_of_feature(feature);
-	const char *detail = cpuinfo_string_of_feature_detail(feature);
-	if (name && detail)
-	{
-    	    if(feature < cpuinfo_feature_common_max)
-		PyDict_SetItemString(genFeats, name, PyString_FromString(detail));
-	    else
-		PyDict_SetItemString(archFeats, name, PyString_FromString(detail));
-	}
-	else
-	    fprintf(stdout, "  %-10s No description for feature %08x\n", "<error>", feature);
-    }
-
     return 0;
 }
 
-static PyObject *
-CPUInfo_getVendorName(CPUInfoObject *self)
+static PyObject *snapshot(PyObject *module, PyObject *unused)
 {
-    cpuinfo_vendor_t vendorID = cpuinfo_get_vendor(self->cip);;
+    cpuinfo_t *cpu = cpuinfo_new();
+    if (!cpu) return PyErr_NoMemory();
+    PyObject *result = NULL, *caches = NULL;
+    PyObject *general = PyDict_New();
+    PyObject *arch = PyDict_New();
+    PyObject *usable = PyDict_New();
+    if (!general || !arch || !usable) goto done;
 
-    return PyString_FromFormat("%s", cpuinfo_string_of_vendor(vendorID));
-}
-
-static PyObject *
-CPUInfo_getModel(CPUInfoObject *self)
-{
-    return PyString_FromFormat("%s", cpuinfo_get_model(self->cip));
-}
-
-static PyObject *
-CPUInfo_getFrequency(CPUInfoObject *self)
-{
-    return PyInt_FromLong(cpuinfo_get_frequency(self->cip));
-}
-
-static PyObject *
-CPUInfo_getSocket(CPUInfoObject *self)
-{
-    return PyInt_FromLong(cpuinfo_get_socket(self->cip));
-}
-
-static PyObject *
-CPUInfo_getCores(CPUInfoObject *self)
-{
-    return PyInt_FromLong(cpuinfo_get_cores(self->cip));
-}
-
-static PyObject *
-CPUInfo_getThreads(CPUInfoObject *self)
-{
-    return PyInt_FromLong(cpuinfo_get_threads(self->cip));
-}
-
-static PyObject *
-CPUInfo_getCacheTypes(CPUInfoObject *self)
-{
-    return self->caches;
-}
-
-static PyObject *
-CPUInfo_getFeatures(CPUInfoObject *self)
-{
-    return self->features;
-}
-
-static PyGetSetDef CPUInfo_getset[] = {
-    {"caches", (getter)CPUInfo_getCacheTypes, NULL,
-	"Processor caches", NULL},
-    {"cores", (getter)CPUInfo_getCores, NULL,
-	"Processor caches", NULL},
-    {"frequency", (getter)CPUInfo_getFrequency, NULL,
-	"Processor frequency", NULL},	
-    {"features", (getter)CPUInfo_getFeatures, NULL,
-	"general and architecture specific features", NULL},
-    {"model", (getter)CPUInfo_getModel, NULL,
-	"Processor model", NULL},
-    {"socket", (getter)CPUInfo_getSocket, NULL,
-	"Processor socket", NULL},	
-    {"threads", (getter)CPUInfo_getThreads, NULL,
-	"Processor threads", NULL},
-    {"vendorname", (getter)CPUInfo_getVendorName, NULL,
-	"Processor model", NULL},
-    {NULL, NULL, NULL, NULL, NULL}	/* Sentinel */
-};
-
-
-static PyObject *
-CPUInfoObject_new(PyTypeObject *type, __attribute__((unused)) PyObject *args, __attribute__((unused)) PyObject *kwargs)
-{
-    CPUInfoObject *self;
-    self = (CPUInfoObject *)type->tp_alloc(type, 0);
-    if(self == NULL){
-	Py_DECREF(self);
-	return NULL;
+    const cpuinfo_cache_t *info = cpuinfo_get_caches(cpu);
+    const char *model = cpuinfo_get_model(cpu);
+    if (!info || !model) {
+        PyErr_NoMemory();
+        goto done;
     }
-
-    return (PyObject *)self;
+    caches = PyTuple_New(info->count);
+    if (!caches) goto done;
+    for (int i = 0; i < info->count; i++) {
+        const cpuinfo_cache_descriptor_t *d = &info->descriptors[i];
+        PyObject *name = d->type == CPUINFO_CACHE_TYPE_TRACE
+            ? PyUnicode_FromString("Instruction trace cache")
+            : PyUnicode_FromFormat("L%d %s cache", d->level,
+                                   cpuinfo_string_of_cache_type(d->type));
+        if (!name) goto done;
+        PyObject *entry = Py_BuildValue("(OL)", name, (long long)d->size * 1024);
+        Py_DECREF(name);
+        if (!entry) goto done;
+        PyTuple_SET_ITEM(caches, i, entry);
+    }
+    if (add_features(cpu, general, usable, CPUINFO_FEATURE_COMMON + 1,
+                     CPUINFO_FEATURE_COMMON_MAX) < 0 ||
+        add_features(cpu, arch, usable, cpuinfo_feature_architecture + 1,
+                     cpuinfo_feature_architecture_max) < 0) goto done;
+#if defined(__arm__)
+    if (add_features(cpu, arch, usable, CPUINFO_FEATURE_ARM_CRYPTO_BEGIN + 1,
+                     CPUINFO_FEATURE_ARM_CRYPTO_MAX) < 0) goto done;
+#endif
+    result = Py_BuildValue("(ssiiiiszzOOOO)",
+        cpuinfo_string_of_vendor(cpuinfo_get_vendor(cpu)), model,
+        cpuinfo_get_frequency(cpu), cpuinfo_get_socket(cpu),
+        cpuinfo_get_cores(cpu), cpuinfo_get_threads(cpu),
+        cpuinfo_get_architecture(), cpuinfo_get_isa_level(cpu),
+        cpuinfo_get_microarchitecture(cpu),
+        caches, general, arch, usable);
+done:
+    Py_XDECREF(caches);
+    Py_XDECREF(general);
+    Py_XDECREF(arch);
+    Py_XDECREF(usable);
+    cpuinfo_destroy(cpu);
+    return result;
 }
 
-static void
-CPUInfo_dealloc(CPUInfoObject *self)
-{
-    if(self->cip != NULL)
-	cpuinfo_destroy(self->cip);
-    self->ob_type->tp_free((PyObject*)self);
-    Py_DecRef(self->caches);
-    Py_DecRef(self->features);
-}
-
-PyTypeObject CPUInfo_Type = {
-    PyObject_HEAD_INIT(NULL)
-    0,						/*ob_size*/
-    "CPUInfo.CPUInfo",				/*tp_name*/
-    sizeof(CPUInfoObject),			/*tp_basicsize*/
-    0,						/*tp_itemsize*/
-    (destructor)CPUInfo_dealloc,		/*tp_dealloc*/
-    0,						/*tp_print*/
-    0,						/*tp_getattr*/
-    0,						/*tp_setattr*/
-    0,						/*tp_compare*/
-    0,						/*tp_repr*/
-    0,						/*tp_as_number*/
-    0,						/*tp_as_sequence*/
-    0,						/*tp_as_mapping*/
-    0,						/*tp_hash*/
-    0,						/*tp_call*/
-    0,						/*tp_str*/
-    0,						/*tp_getattro*/
-    0,						/*tp_setattro*/
-    0,						/*tp_as_buffer*/
-    Py_TPFLAGS_DEFAULT|Py_TPFLAGS_BASETYPE,	/*tp_flags*/
-    CPUInfo_init__doc__,         		/*tp_doc*/
-    0,						/*tp_traverse*/
-    0,						/*tp_clear*/
-    0,						/*tp_richcompare*/
-    0,						/*tp_weaklistoffset*/
-    0,						/*tp_iter*/
-    0,						/*tp_iternext*/
-    0,						/*tp_methods*/
-    0,						/*tp_members*/
-    CPUInfo_getset,				/*tp_getset*/
-    0,						/*tp_base*/
-    0,						/*tp_dict*/
-    0,						/*tp_descr_get*/
-    0,						/*tp_descr_set*/
-    0,						/*tp_dictoffset*/
-    (initproc)CPUInfo_init,			/*tp_init*/
-    PyType_GenericAlloc,			/*tp_alloc*/
-    CPUInfoObject_new,				/*tp_new*/
-    0,						/*tp_free*/
-    0,						/*tp_is_gc*/
-    0,						/*tp_bases*/
-    0,						/*tp_mro*/
-    0,						/*tp_cache*/
-    0,						/*tp_subclasses*/
-    0,						/*tp_weaklist*/
-    0,						/*tp_del*/
-    0
+static PyMethodDef methods[] = {
+    {"snapshot", snapshot, METH_NOARGS, "Read a fresh CPU descriptor."},
+    {NULL, NULL, 0, NULL}
 };
 
-static PyMethodDef CPUInfo_methods[] = {
-    {0, 0, 0, 0}
+static PyModuleDef_Slot slots[] = {
+#if PY_VERSION_HEX >= 0x030D0000 && (defined(__x86_64__) || defined(__i386__) || defined(__arm__) || defined(__aarch64__) || defined(__riscv) || defined(__loongarch__))
+    {Py_mod_gil, Py_MOD_GIL_NOT_USED},
+#endif
+    {0, NULL}
 };
 
-PyDoc_STRVAR(CPUInfo_module_documentation,
-"The python CPUInfo module provides a interface for the CPUInfo\n\
-library.");
+static struct PyModuleDef module = {
+    PyModuleDef_HEAD_INIT,
+    .m_name = "_cpuinfo_native",
+    .m_methods = methods,
+    .m_slots = slots,
+};
 
-/* declare function before defining it to avoid compile warnings */
-PyMODINIT_FUNC initCPUInfo(void);
-PyMODINIT_FUNC
-initCPUInfo(void)
+PyMODINIT_FUNC PyInit__cpuinfo_native(void)
 {
-    PyObject *m;
-    if (PyType_Ready(&CPUInfo_Type) < 0)
-	return;
-    m = Py_InitModule3("CPUInfo", CPUInfo_methods,
-	    CPUInfo_module_documentation);
-    if (m == NULL)
-	return;
-
-    Py_INCREF(&CPUInfo_Type);
-    PyModule_AddObject(m, "CPUInfo", (PyObject *)&CPUInfo_Type);
-
-    PyModule_AddObject(m, "__author__", PyString_FromString(__author__));
-
-    PyModule_AddStringConstant(m, "__version__", VERSION);
+    return PyModuleDef_Init(&module);
 }
-

@@ -20,48 +20,15 @@
 # License along with this library; if not, write to the Free Software
 # Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 #
-import sys, os, subprocess
-from warnings import warn
-from setuptools import setup, Extension
-
-descr = "Python bindings for CPUInfo"
-long_descr = """PyCpuinfo provides a python interface for the cpuinfo library"""
-version = '0.1'
-version_define = [('VERSION', '"%s"' % version)]
-
-c_files = ['CPUInfo.c']
-
-compile_args = ['-std=gnu99', '-fno-strict-aliasing']
-warnflags = ['-Wall', '-Wextra', '-pedantic']
-compile_args.extend(warnflags)
-if('CPPFLAGS' in os.environ):
-    compile_args.extend(os.environ['CPPFLAGS'].split(' '))
-link_args = ['-lcpuinfo']
-if('LDFLAGS' in os.environ):
-    link_args.extend(os.environ['LDFLAGS'].split(' '))    
-
-extens=[Extension('CPUInfo', c_files, extra_compile_args=compile_args, extra_link_args=link_args, define_macros=version_define)]
+from setuptools import Extension, setup
 
 setup(
-    name = "pycpuinfo",
-    version = version,
-    description = descr,
-    author = "Per Øyvind Karlsen",
-    author_email = "peroyvind@mandriva.org",
-    url = "https://proyvind.net",
-    license = 'GPL 2',
-    keywords = "cpu info",
-    long_description = long_descr,
-    platforms = sys.platform,
-    classifiers = [
-        'Development Status :: 4 - Beta',
-        'Programming Language :: Python',
-        'Topic :: Software Development :: Libraries :: Python Modules',
-        'Intended Audience :: Developers',
-        'License :: OSI Approved :: GNU General Public License (GPL)',
-        'Operating System :: POSIX'
-    ],
-    ext_modules = extens,
+    name="pycpuinfo",
+    version="0.2.0",
+    python_requires=">=3.10",
+    description="Python bindings for DrakXtools libcpuinfo",
+    author="Per Øyvind Karlsen",
+    url="https://github.com/DrakXtools/cpuinfo",
+    py_modules=["CPUInfo"],
+    ext_modules=[Extension("_cpuinfo_native", ["CPUInfo.c"], libraries=["cpuinfo"])],
 )
-
-sys.exit(0)

@@ -26,7 +26,7 @@
 #include <sys/utsname.h>
 #endif
 #include <sys/auxv.h>
-#include <asm/hwcap.h>
+#include <unistd.h>
 #include "cpuinfo.h"
 #include "cpuinfo-private.h"
 
@@ -44,11 +44,8 @@ cpuinfo_feature_t cpuinfo_feature_architecture = CPUINFO_FEATURE_AARCH64,
 
 // Arch-dependent data
 struct arm_cpuinfo {
-#ifdef __arm__
-  uint32_t features[CPUINFO_FEATURES_SZ_(ARM)+sizeof(uint32_t)];
-#else
   uint32_t features[CPUINFO_FEATURES_SZ_(AARCH64)];
-#endif
+  uint32_t crypto[CPUINFO_FEATURES_SZ_(ARM_CRYPTO)];
 };
 
 typedef struct arm_cpuinfo arm_cpuinfo_t;
@@ -60,7 +57,7 @@ int cpuinfo_arch_new(struct cpuinfo *cip)
   arm_cpuinfo_t *p = (arm_cpuinfo_t *)malloc(sizeof(*p));
   if (p == NULL)
 	return -1;
-  memset(p->features, 0, sizeof(p->features));
+  memset(p, 0, sizeof(*p));
   cip->opaque = p;
   return 0;
 
@@ -105,15 +102,13 @@ int cpuinfo_arch_get_socket(struct cpuinfo *cip)
 // Get number of cores per CPU package
 int cpuinfo_arch_get_cores(struct cpuinfo *cip)
 {
-    int cores = read_sys_int_str("devices/system/cpu/kernel_max");
-
-    return ++cores;
+    return cpuinfo_linux_topology(1);
 }
 
 // Get number of threads per CPU core
 int cpuinfo_arch_get_threads(struct cpuinfo *cip)
 {
-    return 1;
+    return cpuinfo_linux_topology(0);
 }
 
 cpuinfo_list_t cpuinfo_arch_get_caches(struct cpuinfo *cip)
@@ -129,81 +124,48 @@ uint32_t *cpuinfo_arch_feature_table(struct cpuinfo *cip, int feature)
 	return cip->features;
   case CPUINFO_FEATURE_ARM:
   case CPUINFO_FEATURE_AARCH64:
+    return ((arm_cpuinfo_t *)cip->opaque)->features;
   case CPUINFO_FEATURE_ARM_CRYPTO:
-	return ((arm_cpuinfo_t *)(cip->opaque))->features;
+    return ((arm_cpuinfo_t *)cip->opaque)->crypto;
   }
   return NULL;
 }
 
-#define get_bit(base, i) cpuinfo_feature_get_bit(cip, base+i)
-#define set_bit(base, i) cpuinfo_feature_set_bit(cip, base+i)
-
-#define feature_get_32bit(NAME) cpuinfo_feature_get_bit(cip, CPUINFO_FEATURE_ARM_##NAME)
-#define feature_set_32bit(NAME) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_ARM_##NAME)
-#define feature_get_64bit(NAME) cpuinfo_feature_get_bit(cip, CPUINFO_FEATURE_AARCH64_##NAME)
-#define feature_set_64bit(NAME) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_AARCH64_##NAME)
-
-
-static void cpuinfo_arch_features(struct cpuinfo *cip, cpuinfo_feature_t begin, cpuinfo_feature_t features) {
-
-    if (!cpuinfo_feature_get_bit(cip, begin)) {
-	cpuinfo_feature_t arch = (features& CPUINFO_FEATURE_ARCH);
-	unsigned long hwaux = getauxval((arch == CPUINFO_FEATURE_ARM_CRYPTO) ? AT_HWCAP2 : AT_HWCAP);
-	unsigned long hwcap = (1<<0);
-
-	cpuinfo_feature_set_bit(cip, begin);
-#if defined(__aarch64__)
-	cpuinfo_feature_t cryptbit = CPUINFO_FEATURE_ARM_CRYPTO_BEGIN;
-	cpuinfo_feature_set_bit(cip, cryptbit);
-#endif
-
-	for (cpuinfo_feature_t bit = begin+1; bit < features; bit++, hwcap<<=1) {
-	    if ((hwaux & hwcap)) {
-#if defined(__aarch64__)
-		if (bit >= CPUINFO_FEATURE_AARCH64_CRYPTO_AES &&
-			bit <= CPUINFO_FEATURE_AARCH64_CRYPTO_CRC32) {
-		    cpuinfo_feature_set_bit(cip, ++cryptbit);
-		} else
-#endif
-		    cpuinfo_feature_set_bit(cip, bit);
-	    }
-
-	}
-    }
-}
-
-#define arch_features(arch) cpuinfo_arch_features(cip, CPUINFO_FEATURE_##arch##_BEGIN, CPUINFO_FEATURE_##arch##_MAX)
-
-// Returns 1 if CPU supports the specified feature
 int cpuinfo_arch_has_feature(struct cpuinfo *cip, unsigned long feature)
 {
-#if defined(__arm__)
-    if (!cpuinfo_feature_get_bit(cip, CPUINFO_FEATURE_ARM_CRYPTO)) {
-	arch_features(ARM);
-	arch_features(ARM_CRYPTO);
-
-    if (feature_get_32bit(NEON))
-	cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_SIMD);
-
-    if (feature_get_32bit(IDIVA) && feature_get_32bit(IDIVT))
-	feature_set_32bit(IDIV);
-    }
+    if (!cpuinfo_feature_get_bit(cip, cpuinfo_feature_architecture)) {
+        unsigned long caps = getauxval(AT_HWCAP);
+        unsigned long caps2 = getauxval(AT_HWCAP2);
+        cpuinfo_feature_set_bit(cip, cpuinfo_feature_architecture);
+        cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_ARM_CRYPTO_BEGIN);
+#ifdef __arm__
+        for (int i = 0; i < 22; ++i)
+            if (caps & (1UL << i))
+                cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_ARM_SWP + i);
+        if ((caps & (3UL << 17)) == (3UL << 17))
+            cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_ARM_IDIV);
+        unsigned long crypto = caps2;
+        int simd = caps & (1UL << 12);
 #else
-    if (!cpuinfo_feature_get_bit(cip, CPUINFO_FEATURE_AARCH64)) {
-	arch_features(AARCH64);
-	cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_64BIT);
-
-	if (feature_get_64bit(ASIMD))
-	    cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_SIMD);
-    }
+        cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_AARCH64_BEGIN);
+        cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_64BIT);
+        for (int i = 0; i < 16; ++i)
+            if (caps & (1UL << i))
+                cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_AARCH64_FP + i);
+        if (caps & (1UL << 22)) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_AARCH64_SVE);
+        if (caps2 & (1UL << 1)) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_AARCH64_SVE2);
+        if (caps2 & (1UL << 23)) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_AARCH64_SME);
+        unsigned long crypto = caps >> 3;
+        int simd = caps & (1UL << 1);
 #endif
-
-    if (cpuinfo_feature_get_bit(cip, CPUINFO_FEATURE_SIMD))
-	cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_POPCOUNT);
-
-    uint32_t *feat = cpuinfo_arch_feature_table(cip, feature);
-    if (feat && (*feat & (CPUINFO_FEATURE_ARM_CRYPTO_MAX & CPUINFO_FEATURE_MASK)))
-	cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_CRYPTO);
-
+        for (int i = 0; i < 5; ++i)
+            if (crypto & (1UL << i))
+                cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_ARM_CRYPTO_AES + i);
+        if (crypto & 15) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_CRYPTO);
+        if (simd) {
+            cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_SIMD);
+            cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_POPCOUNT);
+        }
+    }
     return cpuinfo_feature_get_bit(cip, feature);
 }

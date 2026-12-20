@@ -40,7 +40,7 @@ ia64)
 "Power Macintosh"|ppc)
     target_cpu="ppc"
     ;;
-ppc64)
+ppc64|ppc64le)
     target_cpu="ppc64"
     ;;
 sparc)
@@ -60,6 +60,8 @@ mips64)
     ;;
 arm*)
     target_cpu="arm"
+    ;;
+riscv32|riscv64|loongarch64)
     ;;
 aarch64)
     target_cpu="aarch64"
@@ -475,6 +477,10 @@ elif test "$target_cpu" = "aarch64" ; then
     echo "CPUINFO_ARCH=arm" >> $config_mak
     echo "#define TARGET_AARCH64 1" >> $config_h
     echo "#define TARGET_ARCH \"aarch64\"" >> $config_h
+elif test "$target_cpu" = riscv64 || test "$target_cpu" = riscv32 || test "$target_cpu" = loongarch64 ; then
+    echo "ARCH=$target_cpu" >> $config_mak
+    echo "CPUINFO_ARCH=auxv" >> $config_mak
+    echo "#define TARGET_ARCH \"$target_cpu\"" >> $config_h
 else
     echo "ERROR: Unsupported CPU"
     exit 1

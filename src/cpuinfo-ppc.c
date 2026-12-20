@@ -19,6 +19,10 @@
  */
 
 #include "sysdeps.h"
+#ifdef __linux__
+#include <sys/auxv.h>
+#include <asm/cputable.h>
+#endif
 #include <errno.h>
 #include <dirent.h>
 #include <limits.h>
@@ -612,7 +616,11 @@ static int cpuinfo_arch_init(ppc_cpuinfo_t *acip)
   acip->frequency = 0;
   memset(acip->features, 0, sizeof(acip->features));
 
+#ifdef __linux__
+  if (getauxval(AT_HWCAP) & PPC_FEATURE_ARCH_2_06)
+#else
   if (cpuinfo_feature_test_function((cpuinfo_feature_test_function_t)get_pvr))
+#endif
 	acip->pvr = get_pvr();
 
   of_info_t of_info;
@@ -896,6 +904,7 @@ uint32_t *cpuinfo_arch_feature_table(struct cpuinfo *cip, int feature)
   return NULL;
 }
 
+#ifndef __linux__
 // PPC features to check
 static void check_hwcap_64bit(void)
 {
@@ -937,13 +946,30 @@ static void check_hwcap_mfpgpr(void)
   __asm__ __volatile__ (".long 0x7c0004be"); // mffgpr f0,r0
 }
 
+#endif
 // Returns 1 if CPU supports the specified feature
-int cpuinfo_arch_has_feature(struct cpuinfo *cip, int feature)
+int cpuinfo_arch_has_feature(struct cpuinfo *cip, unsigned long feature)
 {
   if (!cpuinfo_feature_get_bit(cip, CPUINFO_FEATURE_PPC)) {
 	cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_PPC);
 
-	if (cpuinfo_feature_test_function(check_hwcap_64bit))
+#ifdef __linux__
+    unsigned long caps = getauxval(AT_HWCAP), caps2 = getauxval(AT_HWCAP2);
+    if (caps & PPC_FEATURE_64) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_64BIT);
+    if (caps & PPC_FEATURE_HAS_ALTIVEC) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_PPC_VMX);
+    if (caps & PPC_FEATURE_HAS_VSX) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_PPC_VSX);
+    if (caps & PPC_FEATURE_POWER5) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_PPC_POPCNTB);
+    if (caps & PPC_FEATURE_ARCH_2_06) {
+        cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_PPC_FSQRT);
+        cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_PPC_FSEL);
+        cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_PPC_MFCRF);
+        cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_PPC_POPCNTB);
+        cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_PPC_FPRND);
+    }
+    if (caps2 & 0x00800000UL) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_PPC_ARCH_3_00);
+    if (caps2 & 0x00040000UL) cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_PPC_ARCH_3_1);
+#else
+        if (cpuinfo_feature_test_function(check_hwcap_64bit))
 	  cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_64BIT);
 
 	if (cpuinfo_feature_test_function(check_hwcap_vmx))
@@ -967,6 +993,7 @@ int cpuinfo_arch_has_feature(struct cpuinfo *cip, int feature)
 	if (cpuinfo_feature_test_function(check_hwcap_mfpgpr))
 	  cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_PPC_MFPGPR);
 
+#endif
 	if (cpuinfo_feature_get_bit(cip, CPUINFO_FEATURE_PPC_POPCNTB))
 	  cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_POPCOUNT);
 

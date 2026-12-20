@@ -80,3 +80,64 @@ Author
 
 Gwenole Beauchesne,
 <gb.public@free.fr>
+
+Modern Python bindings (Linux, CPython 3.10–3.15)
+--------------------------------------------------
+Build and test from the repository root with Python development headers:
+
+    ./configure --enable-shared --enable-python --install-sdk
+    make -j4
+    make check-python PYTHON=python3
+    make check-python PYTHON=python3.15t
+
+For a local session without installation:
+
+    export LD_LIBRARY_PATH="$PWD:${LD_LIBRARY_PATH:-}"
+    export PYTHONPATH="$PWD/src/bindings/python/build/lib"
+
+For a wheel, install the matching library and headers first, or use:
+
+    CPPFLAGS="-I$PWD/src" LDFLAGS="-L$PWD" python3 -m pip wheel ./src/bindings/python
+
+The wheel dynamically links libcpuinfo.so.1 in shared builds. The loader must
+find this revision of libcpuinfo. No library is bundled in that case.
+
+    from CPUInfo import CPUInfo
+
+    cpu = CPUInfo()
+    print(cpu.vendorname, cpu.model, cpu.microarchitecture)
+    print(cpu.architecture, cpu.isa_level, cpu.topology, cpu.numa_nodes)
+    print(cpu.caches, cpu.cache.l3)
+    print(cpu.supports("avx2", "fma"))
+    print(cpu.to_json())
+
+CPUInfo() snapshots the machine once. Each call owns and frees its C
+descriptor. Reading features returns independent dictionaries grouped into
+general and architecture entries. The original model, vendorname, socket,
+frequency (MHz), cores, threads and caches attributes are retained.
+Cache levels report bytes or None. Trace cache counts are in micro-ops.
+Topology describes the package and threads per core, with 1 as the historic
+fallback when unavailable. Logical CPU count is system-wide. Linux NUMA
+IDs come from sysfs. Virtualization exposes flags, not hypervisor identity.
+Microarchitecture covers selected Intel and AMD models and otherwise returns
+None. Free-threaded CPython 3.13+ is opted in for x86, ARM, RISC-V and
+LoongArch. Legacy backends with process-wide probes retain the GIL.
+
+Feature semantics
+-----------------
+cpuinfo_has_feature() and cpu.features report detected flags. On x86,
+cpuinfo_can_use_feature(), cpu.usable_features and cpu.supports() also
+check OSXSAVE and XCR0 for AVX-family vector state. AMX is deliberately
+excluded from usable flags because tile permissions can vary by thread.
+AVX10 is a presence bit, not a version or vector-width guarantee. Other
+flags are capabilities, not permission to execute privileged instructions.
+This is a snapshot, not an intersection of all CPUs in an affinity mask.
+Pin the calling thread when targeting heterogeneous systems. Use one C
+descriptor per thread. The API performs lazy initialization.
+
+cpuinfo_get_isa_level() reports x86-64-v1 through x86-64-v4, or NULL when
+the baseline is unknown. Python returns None in that case. On Linux the
+ARM backend includes SVE, SVE2 and SME on AArch64. RISC-V uses AT_HWCAP
+for I/M/A/F/D/C/V and LoongArch for LSX/LASX. These two initial backends
+do not enumerate caches. PowerPC Linux uses HWCAP/HWCAP2 for VSX and
+ISA 3.0/3.1. Cross-compilation alone does not validate hardware detection.

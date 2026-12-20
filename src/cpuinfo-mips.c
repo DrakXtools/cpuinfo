@@ -316,8 +316,10 @@ int cpuinfo_arch_new(struct cpuinfo *cip)
 void cpuinfo_arch_destroy(struct cpuinfo *cip)
 {
   mips_cpuinfo_t *acip = (mips_cpuinfo_t *)cip->opaque;
-  if (acip)
-	free(acip);
+  if (acip) {
+    cpuinfo_list_clear(&acip->caches);
+    free(acip);
+  }
 }
 
 // Dump all useful information for debugging
@@ -380,7 +382,10 @@ int cpuinfo_arch_get_threads(struct cpuinfo *cip)
 // Get cache information
 cpuinfo_list_t cpuinfo_arch_get_caches(struct cpuinfo *cip)
 {
-  return ((mips_cpuinfo_t *)(cip->opaque))->caches;
+  mips_cpuinfo_t *arch = cip->opaque;
+  cpuinfo_list_t list = arch->caches;
+  arch->caches = NULL;
+  return list;
 }
 
 // Returns features table
@@ -396,7 +401,7 @@ uint32_t *cpuinfo_arch_feature_table(struct cpuinfo *cip, int feature)
 }
 
 // Returns 1 if CPU supports the specified feature
-int cpuinfo_arch_has_feature(struct cpuinfo *cip, int feature)
+int cpuinfo_arch_has_feature(struct cpuinfo *cip, unsigned long feature)
 {
   if (!cpuinfo_feature_get_bit(cip, CPUINFO_FEATURE_MIPS)) {
 	cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_MIPS);

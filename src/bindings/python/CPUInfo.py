@@ -85,7 +85,11 @@ class CPUInfo:
 
     def supports(self, *names: str) -> bool:
         """Require every named feature. Unknown names fail closed."""
-        return all(name.lower() in self._data.usable for name in names)
+        usable = self._data.usable
+        for name in names:
+            if name.lower() not in usable:
+                return False
+        return True
 
     @property
     def topology(self):

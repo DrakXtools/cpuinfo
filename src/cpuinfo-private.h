@@ -123,7 +123,6 @@ extern cpuinfo_list_t cpuinfo_linux_caches(void) attribute_hidden;
 extern cpuinfo_list_t cpuinfo_linux_caches_from(const char *path) attribute_hidden;
 #endif
 extern int cpuinfo_linux_topology(int cores) attribute_hidden;
-extern int read_sys_int(const char *syspath) attribute_hidden;
 
 int read_sys_int_str(const char *syspath) attribute_hidden;
 

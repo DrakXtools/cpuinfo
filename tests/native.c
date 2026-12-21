@@ -3,9 +3,25 @@
 #include <stdint.h>
 #include <string.h>
 #include "cpuinfo.h"
+#include "cpuinfo-clock.h"
+
+static void check_dt_clock(void)
+{
+    const uint8_t clock_2400[] = { 0x8f, 0x0d, 0x18, 0x00 };
+    const uint8_t clock_5000[] = { 0, 0, 0, 1, 0x2a, 0x05, 0xf2, 0 };
+    const uint8_t ones[] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+    const uint8_t malformed[9] = { 0x8f, 0x0d, 0x18, 0 };
+    assert(cpuinfo_dt_clock_mhz(clock_2400, sizeof(clock_2400)) == 2400);
+    assert(cpuinfo_dt_clock_mhz(clock_5000, sizeof(clock_5000)) == 5000);
+    assert(cpuinfo_dt_clock_mhz(ones, 4) == 4294);
+    assert(cpuinfo_dt_clock_mhz(ones, 8) == 0);
+    for (size_t n = 0; n <= sizeof(malformed); ++n)
+        if (n != 4 && n != 8) assert(cpuinfo_dt_clock_mhz(malformed, n) == 0);
+}
 
 int main(void)
 {
+    check_dt_clock();
     assert(!cpuinfo_has_feature(NULL, CPUINFO_FEATURE_SIMD));
     for (int n = 0; n < 100; ++n) {
         cpuinfo_t *cpu = cpuinfo_new();

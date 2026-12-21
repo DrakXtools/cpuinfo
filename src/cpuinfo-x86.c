@@ -77,9 +77,11 @@ static void cpuid(uint32_t op, uint32_t *eax, uint32_t *ebx,
  * not have the alignment required by a uint32_t pointer. */
 static void cpuid_vendor(uint32_t leaf, uint32_t *level, char vendor[13])
 {
-    uint32_t words[3];
-    cpuid(leaf, level, &words[0], &words[2], &words[1]);
-    memcpy(vendor, words, sizeof(words));
+    uint32_t ebx, ecx, edx;
+    cpuid(leaf, level, &ebx, &ecx, &edx);
+    memcpy(vendor, &ebx, sizeof(ebx));
+    memcpy(vendor + 4, &edx, sizeof(edx));
+    memcpy(vendor + 8, &ecx, sizeof(ecx));
     vendor[12] = '\0';
 }
 

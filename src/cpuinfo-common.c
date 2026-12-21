@@ -28,7 +28,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <fcntl.h>
-#include <endian.h>
 
 
 #include "cpuinfo.h"
@@ -797,13 +796,6 @@ char *read_sys_str(const char *path)
     if (n <= 0) return NULL;
     buf[n] = 0;
     return strdup(buf);
-}
-
-int read_sys_int(const char *path)
-{
-    uint32_t value;
-    if (read_sys(path, &value, sizeof(value)) != sizeof(value)) return -1;
-    return (int)be32toh(value);
 }
 
 int read_sys_int_str(const char *path)

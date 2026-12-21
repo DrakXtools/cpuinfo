@@ -49,6 +49,28 @@ class TestCPUInfo(unittest.TestCase):
             for name in ("avx2", "avx512f", "bmi1", "bmi2"):
                 self.assertEqual(cpu.supports(name), name in kernel, name)
 
+    def test_x86_vendor(self):
+        cpu = CPUInfo()
+        if cpu.architecture not in ("i386", "x86_64"):
+            self.skipTest("x86 CPUID only")
+        output = subprocess.check_output(["./cpuinfo", "-d", "-"], text=True)
+        for signature, vendor in (("GenuineIntel", "Intel"), ("AuthenticAMD", "AMD")):
+            if f"Vendor ID string: '{signature}'" in output:
+                self.assertEqual(cpu.vendorname, vendor)
+                return
+        self.skipTest("no known Intel or AMD CPUID signature")
+
+    def test_supports(self):
+        cpu = CPUInfo()
+        endian = sys.byteorder + "endian"
+        self.assertTrue(cpu.supports())
+        self.assertTrue(cpu.supports(endian.upper(), endian))
+        self.assertFalse(cpu.supports(endian, "no-such-extension"))
+        self.assertFalse(cpu.supports("no-such-extension", endian))
+        for group in cpu.features.values():
+            for name in group:
+                self.assertEqual(cpu.supports(name), name in cpu.usable_features)
+
     def test_snapshot(self):
         cpu = CPUInfo()
         self.assertGreaterEqual(cpu.cores, 1)

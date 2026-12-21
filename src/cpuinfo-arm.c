@@ -30,6 +30,7 @@
 #include "cpuinfo.h"
 #include "cpuinfo-private.h"
 #include "cpuinfo-uarch.h"
+#include "cpuinfo-clock.h"
 
 #define DEBUG 1
 #include "debug.h"
@@ -106,8 +107,14 @@ char *cpuinfo_arch_get_model(struct cpuinfo *cip)
 // Get processor frequency in MHz
 int cpuinfo_arch_get_frequency(struct cpuinfo *cip)
 {
-    int freq = read_sys_int("bus/cpu/devices/cpu0/of_node/clock-frequency");
-    return freq/1000000;
+    FILE *stream = fopen("/sys/bus/cpu/devices/cpu0/of_node/clock-frequency", "rb");
+    if (!stream) return 0;
+    /* Read one extra byte to reject oversized properties. */
+    uint8_t data[9];
+    size_t length = fread(data, 1, sizeof(data), stream);
+    int mhz = ferror(stream) ? 0 : cpuinfo_dt_clock_mhz(data, length);
+    fclose(stream);
+    return mhz;
 }
 
 int cpuinfo_arch_get_socket(struct cpuinfo *cip)

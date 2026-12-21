@@ -6,10 +6,45 @@
 #include <assert.h>
 #include <stdint.h>
 static unsigned probes, limits;
+enum fixture { COUNTED, ZEN, LEGACY, NO_TOPOEXT, MALFORMED };
+static enum fixture mode;
+static unsigned extended_reads;
+
+static void mock_cpuid(uint32_t op, unsigned sub, uint32_t *a, uint32_t *b,
+                       uint32_t *c, uint32_t *d)
+{
+    ++probes;
+    *a = *b = *c = *d = 0;
+    if (mode == COUNTED) {
+        *a = probes;
+        *b = op;
+        *c = sub;
+        return;
+    }
+    switch (op) {
+    case 0:
+        *a = 7;
+        *b = 0x68747541; *d = 0x69746e65; *c = 0x444d4163; /* AuthenticAMD */
+        break;
+    case 2: assert(!"Intel descriptor leaf on AMD"); break;
+    case 0x80000000: *a = mode == LEGACY ? 0x80000006 : 0x8000001d; break;
+    case 0x80000001: if (mode != NO_TOPOEXT) *c = 1u << 22; break;
+    case 0x80000005: *c = 64u << 24; break;
+    case 0x8000001d:
+        ++extended_reads;
+        if (mode == MALFORMED) {
+            *a = (1u << 5) | 1;
+            *b = *c = UINT32_MAX;
+        } else if (sub < 2) {
+            *a = sub == 0 ? (1u << 5) | 1 : (2u << 5) | 3;
+            *b = (7u << 22) | 63;
+            *c = sub == 0 ? 63 : 1023;
+        }
+        break;
+    }
+}
 #undef __cpuid_count
-#define __cpuid_count(op, sub, a, b, c, d) do { \
-    (a) = ++probes; (b) = (op); (c) = (sub); (d) = 0; \
-} while (0)
+#define __cpuid_count(op, sub, a, b, c, d) mock_cpuid(op, sub, &(a), &(b), &(c), &(d))
 #define __get_cpuid_max(op, sig) (++limits, 7u)
 #include "../src/cpuinfo-x86.c"
 
@@ -19,6 +54,29 @@ static unsigned query(cpuinfo_t *cpu, uint32_t op, unsigned sub)
     cpuid_count(cpu, op, sub, &a, &b, &c, NULL);
     assert(b == op && c == sub);
     return a;
+}
+
+static void check_amd(enum fixture fixture)
+{
+    mode = fixture;
+    extended_reads = 0;
+    cpuinfo_t *cpu = cpuinfo_new();
+    assert(cpu && cpuinfo_get_vendor(cpu) == CPUINFO_VENDOR_AMD);
+    cpuinfo_list_t list = x86_caches(cpu);
+    assert(list);
+    const cpuinfo_cache_descriptor_t *d = list->data;
+    if (mode == ZEN) {
+        assert(extended_reads == 3 && list->next && !list->next->next);
+        assert(d->level == 2 && d->size == 512 && d->type == CPUINFO_CACHE_TYPE_UNIFIED);
+        assert(list->detail.line_size == 64 && list->detail.ways == 8);
+        d = list->next->data;
+        assert(d->level == 1 && d->size == 32 && d->type == CPUINFO_CACHE_TYPE_DATA);
+    } else {
+        assert(extended_reads == (mode == MALFORMED ? 1u : 0u));
+        assert(!list->next && d->size == 64 && d->type == CPUINFO_CACHE_TYPE_DATA);
+    }
+    cpuinfo_list_clear(&list);
+    cpuinfo_destroy(cpu);
 }
 
 int main(void)
@@ -63,4 +121,8 @@ int main(void)
     assert(!vector_state_reason(0xe6, 0xe6));
     cpuinfo_destroy(first);
     cpuinfo_destroy(second);
+    check_amd(ZEN);
+    check_amd(LEGACY);
+    check_amd(NO_TOPOEXT);
+    check_amd(MALFORMED);
 }

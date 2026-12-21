@@ -63,6 +63,10 @@ def check_caches(cpu):
 
 shared = CPUInfo()
 check_caches(shared)
+if arch in {"arm", "aarch64"}:
+    assert shared.frequency == 2400, shared.frequency
+if arch in {"mips", "mipsel", "mips64", "mips64el"}:
+    assert shared.frequency == 900, shared.frequency
 assert shared.architecture == arch
 assert shared.supports(sys.byteorder + "endian")
 assert not shared.supports("nonexistent-instruction")

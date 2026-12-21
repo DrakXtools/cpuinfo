@@ -20,6 +20,9 @@ cache_fixture() {
     printf "0\n" > "$cpu_dir/topology/thread_siblings_list"
     printf "0\n" > "$cpu_dir/topology/core_siblings_list"
     printf "900000\n" > "$cpu_dir/cpufreq/cpuinfo_max_freq"
+    # A four-byte, big-endian device-tree clock of 2.4 GHz.
+    mkdir -p "$1/sys/bus/cpu/devices/cpu0/of_node"
+    printf '\217\015\030\000' > "$1/sys/bus/cpu/devices/cpu0/of_node/clock-frequency"
     # The MIPS backend intentionally requires a MIPS model before reading sysfs.
     printf 'processor : 0\ncpu model : MIPS 24Kc V0.1\nisa : mips32r2\n' > "$1/proc/cpuinfo"
     cache_fixture_entry "$cache_dir" 0 1 Instruction 32K

@@ -1047,47 +1047,52 @@ static cpuinfo_list_t x86_caches(struct cpuinfo *cip)
   cpuinfo_list_t caches_list = NULL;
   cpuinfo_cache_descriptor_t cache_desc;
 
-  if (cpuid_level >= 4) {
-	// XXX not MP safe cpuid()
-	D(bug("cpuinfo_get_cache: cpuid(4)\n"));
-	uint32_t eax, ebx, ecx, edx;
-	int count = 0;
-	int saw_L1I_cache = 0;
-	for (;;) {
-	  ecx = count;
-	  cpuid_count(cip, 4, ecx, &eax, &ebx, &ecx, &edx);
-	  int cache_type = eax & 0x1f;
-	  if (cache_type == 0)
-		break;
-	  switch (cache_type) {
-	  case 1: cache_type = CPUINFO_CACHE_TYPE_DATA; break;
-	  case 2: cache_type = CPUINFO_CACHE_TYPE_CODE; break;
-	  case 3: cache_type = CPUINFO_CACHE_TYPE_UNIFIED; break;
-	  default: cache_type = CPUINFO_CACHE_TYPE_UNKNOWN; break;
-	  }
-	  cache_desc.type = cache_type;
-	  cache_desc.level = (eax >> 5) & 7;
-	  uint32_t W = 1 + ((ebx >> 22) & 0x3ff);	// ways of associativity
-	  uint32_t P = 1 + ((ebx >> 12) & 0x3ff);	// physical line partition
-	  uint32_t L = 1 + (ebx & 0xfff);			// system coherency line size
-	  uint64_t S = 1ULL + ecx;						// number of sets
-	  uint64_t kib = (S * L * W * P) / 1024;
-          if (kib > INT32_MAX) break;
-          cache_desc.size = (int)kib;
-	  cpuinfo_caches_list_insert(&cache_desc);
-          caches_list->detail.line_size = (int)L;
-          caches_list->detail.ways = (int)W;
-	  ++count;
-	  if (cache_desc.type == CPUINFO_CACHE_TYPE_CODE && cache_desc.level == 1)
-		saw_L1I_cache = 1;
-	}
-	/* XXX find a better way to detect 'Instruction Trace Cache'-based processors? */
-	if (saw_L1I_cache)
-	  return caches_list;
-	cpuinfo_list_clear(&caches_list);
+  /* On AMD, a high maximum basic leaf does not imply Intel cache
+   * descriptors. Check both the extended range and TopologyExtensions. */
+  const int amd = cpuinfo_get_vendor(cip) == CPUINFO_VENDOR_AMD;
+  uint32_t leaf = cpuid_level >= 4 ? 4 : 0;
+  if (amd) {
+    uint32_t max_ext, flags;
+    cpuid(cip, 0x80000000, &max_ext, NULL, NULL, NULL);
+    if (max_ext >= 0x8000001d && max_ext < 0x80010000) {
+      cpuid(cip, 0x80000001, NULL, NULL, &flags, NULL);
+      if (flags & (1u << 22)) leaf = 0x8000001d;
+    }
   }
 
-  if (cpuid_level >= 2) {
+  if (leaf) {
+    int saw_L1I_cache = 0;
+    /* A virtual CPU can return the same nonzero entry for every index. */
+    for (unsigned index = 0; index < 64; ++index) {
+      uint32_t eax, ebx, ecx;
+      cpuid_count(cip, leaf, index, &eax, &ebx, &ecx, NULL);
+      unsigned type = eax & 0x1f;
+      if (!type) {
+        if (saw_L1I_cache || (amd && caches_list)) return caches_list;
+        break;
+      }
+      cache_desc.level = (eax >> 5) & 7;
+      if (type > 3 || !cache_desc.level) break;
+      cache_desc.type = type == 1 ? CPUINFO_CACHE_TYPE_DATA :
+                        type == 2 ? CPUINFO_CACHE_TYPE_CODE : CPUINFO_CACHE_TYPE_UNIFIED;
+      uint32_t ways = 1 + ((ebx >> 22) & 0x3ff);
+      uint32_t partitions = 1 + ((ebx >> 12) & 0x3ff);
+      uint32_t line = 1 + (ebx & 0xfff);
+      uint64_t sets = 1ULL + ecx;
+      uint64_t stride = (uint64_t)line * ways * partitions;
+      if (sets > ((uint64_t)INT32_MAX * 1024) / stride) break;
+      cache_desc.size = (int)(sets * stride / 1024);
+      if (!cache_desc.size) break;
+      cpuinfo_caches_list_insert(&cache_desc);
+      caches_list->detail.line_size = (int)line;
+      caches_list->detail.ways = (int)ways;
+      if (cache_desc.type == CPUINFO_CACHE_TYPE_CODE && cache_desc.level == 1)
+        saw_L1I_cache = 1;
+    }
+    cpuinfo_list_clear(&caches_list);
+  }
+
+  if (!amd && cpuid_level >= 2) {
 	int i, j, k, n;
 	uint32_t regs[4];
 	uint8_t *dp = (uint8_t *)regs;
@@ -1125,11 +1130,11 @@ static cpuinfo_list_t x86_caches(struct cpuinfo *cip)
 	cache_desc.level = 1;
 	cache_desc.type = CPUINFO_CACHE_TYPE_CODE;
 	cache_desc.size = (edx >> 24) & 0xff;
-	cpuinfo_caches_list_insert(&cache_desc);
+	if (cache_desc.size) cpuinfo_caches_list_insert(&cache_desc);
 	cache_desc.level = 1;
 	cache_desc.type = CPUINFO_CACHE_TYPE_DATA;
 	cache_desc.size = (ecx >> 24) & 0xff;
-	cpuinfo_caches_list_insert(&cache_desc);
+	if (cache_desc.size) cpuinfo_caches_list_insert(&cache_desc);
 	if (cpuid_level >= 0x80000006) {
 	  D(bug("cpuinfo_get_cache: cpuid(0x80000006)\n"));
 	  cpuid(cip, 0x80000006, NULL, NULL, &ecx, NULL);
@@ -1146,6 +1151,7 @@ static cpuinfo_list_t x86_caches(struct cpuinfo *cip)
 		  cache_desc.level = 2;
 		  cache_desc.type = CPUINFO_CACHE_TYPE_UNIFIED;
 		  cache_desc.size = (ecx >> 16) & 0xffff;
+		  if (!cache_desc.size) return caches_list;
 		  if (has_cache_info_errata(cip, CACHE_INFO_ERRATA_AMD_DURON))
 			cache_desc.size = 64;
 		  else if (has_cache_info_errata(cip, CACHE_INFO_ERRATA_VIA_C3_2)) {

@@ -112,6 +112,11 @@ static void check_public(bool empty)
 {
     cpuinfo_t *cpu = cpuinfo_new();
     assert(cpu);
+#if defined(__arm__) || defined(__aarch64__)
+    assert(cpuinfo_get_frequency(cpu) == 2400);
+#elif defined(__mips__)
+    assert(cpuinfo_get_frequency(cpu) == 900);
+#endif
     const cpuinfo_cache_t *c = cpuinfo_get_caches(cpu);
     assert(c && c == cpuinfo_get_caches(cpu));
     assert(c->count == (empty ? 0 : (int)COUNT));

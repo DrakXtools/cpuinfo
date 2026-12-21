@@ -90,12 +90,14 @@ def _proc_core_count(allowed, path="/proc/cpuinfo"):
                 if key in ("processor", "physical id", "core id"):
                     record[key] = int(value)
                     if len(record) == 3 and min(record.values()) >= 0:
-                        cores[record["processor"]] = (record["physical id"], record["core id"])
+                        number = record["processor"]
+                        if number in allowed:
+                            cores[number] = (record["physical id"], record["core id"])
+                            if len(cores) == len(allowed):
+                                return len(set(cores.values()))
     except (OSError, ValueError):
         return None
-    if not allowed.issubset(cores):
-        return None
-    return len({cores[i] for i in allowed})
+    return None
 
 
 def _core_counts(cpus, architecture, root=Path("/sys"), proc="/proc/cpuinfo"):
@@ -105,7 +107,11 @@ def _core_counts(cpus, architecture, root=Path("/sys"), proc="/proc/cpuinfo"):
         return unknown
     allowed = set(cpus)
     base = root / "devices/system/cpu"
-    if not base.is_dir():
+    try:
+        has_sysfs = base.is_dir()
+    except OSError:
+        has_sysfs = False
+    if not has_sysfs:
         if architecture in ("i386", "x86_64"):
             return _proc_core_count(allowed, proc), None, None
         return unknown
@@ -151,6 +157,10 @@ class _CacheTotals(NamedTuple):
 
 class Cache(_CacheTotals):
     """Retain the three-element tuple interface, including unpacking."""
+
+    # namedtuple._make and _replace may bypass __new__. Synthetic totals
+    # have no underlying descriptors from which to infer geometry.
+    _details = ()
 
     def __new__(cls, l1, l2, l3, details=()):
         obj = super().__new__(cls, l1, l2, l3)

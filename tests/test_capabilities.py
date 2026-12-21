@@ -57,6 +57,9 @@ class CapabilityTests(unittest.TestCase):
         c = lib.Cache(98304, None, None, (data, code))
         self.assertEqual((c.l1d, c.l1i, c.line_size), (65536, 32768, None))
         self.assertEqual(tuple(c), (98304, None, None))
+        for synthetic in (c._replace(l1=1), lib.Cache._make([1, 2, 3])):
+            self.assertEqual((synthetic.l1d, synthetic.l1i, synthetic.line_size),
+                             (None, None, None))
 
     @unittest.skipUnless(hasattr(os, "sched_setaffinity"), "requires thread affinity")
     def test_restricted_affinity(self):
@@ -110,4 +113,9 @@ class CapabilityTests(unittest.TestCase):
                 f"processor : {n}\nphysical id : {n // 2}\ncore id : 0\n\n"
                 for n in range(4)))
             self.assertEqual(lib._proc_core_count({0, 1, 2, 3}, proc), 2)
+            with patch.object(Path, "is_dir", side_effect=PermissionError):
+                self.assertEqual(lib._core_counts((0, 1), "x86_64", Path(path), proc),
+                                 (1, None, None))
+                self.assertEqual(lib._core_counts((0, 1), "arm", Path(path), proc),
+                                 (None, None, None))
             self.assertIsNone(lib._proc_core_count({0, 7}, proc))

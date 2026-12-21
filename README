@@ -173,6 +173,9 @@ Each cache_details entry matches the corresponding caches entry and gives
 level, kind, size_bytes, line_size, ways and shared_cpus. Shared CPU IDs
 describe the cache and may include CPUs outside the thread affinity.
 Trace caches have no byte size. Missing optional metadata becomes None.
+On x86 the library reads deterministic cache parameters from CPUID leaf 4
+or AMD leaf 0x8000001D when TopologyExtensions is advertised. Linux can
+supply sharing IDs for an unambiguous match on the sampled CPU.
 
 In C, cpuinfo_get_cache_detail(cpu, i) returns a borrowed record with the
 same lifetime and ordering as cpuinfo_get_caches(cpu). Zero and NULL

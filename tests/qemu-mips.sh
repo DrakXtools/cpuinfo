@@ -39,6 +39,8 @@ cache 0 1 Instruction 999999999999999999999M
 cache 2 2 Unified 2M
 echo 0-1 > "$sys/topology/thread_siblings_list"
 echo 0-3 > "$sys/topology/core_siblings_list"
+mkdir -p "$sys/../cpu2/topology"
+echo 2-3 > "$sys/../cpu2/topology/thread_siblings_list"
 cat > "$root/proc/cpuinfo" <<'PROC'
 processor : 0
 cpu model : MIPS 24Kc V0.1

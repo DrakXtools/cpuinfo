@@ -132,6 +132,19 @@ typedef struct {
   const cpuinfo_cache_descriptor_t *descriptors;
 } cpuinfo_cache_t;
 
+/* Extra metadata has a separate accessor to preserve the original descriptor
+ * stride and ABI. Integer zero and NULL indicate unavailable attributes.
+ * shared_cpu_list uses the Linux logical CPU list syntax, e.g. "0-3,8". */
+typedef struct {
+  cpuinfo_cache_descriptor_t descriptor;
+  int line_size; /* bytes */
+  int ways;      /* ways of associativity */
+  const char *shared_cpu_list;
+} cpuinfo_cache_detail_t;
+
+/* Same ordering and lifetime as cpuinfo_get_caches(). */
+extern const cpuinfo_cache_detail_t *cpuinfo_get_cache_detail(cpuinfo_t *cip, int index);
+
 // Get cache information (returns read-only descriptors)
 extern const cpuinfo_cache_t *cpuinfo_get_caches(cpuinfo_t *cip);
 
@@ -388,6 +401,9 @@ extern int cpuinfo_has_feature(cpuinfo_t *cip, int feature);
 /* Hardware flags alone do not guarantee OS vector state support.
  * Returns zero for extensions requiring additional per-thread permission. */
 extern int cpuinfo_can_use_feature(cpuinfo_t *cip, int feature);
+/* NULL when usable, otherwise a static machine-readable reason code.
+ * Unrecognized IDs are never treated as usable. */
+extern const char *cpuinfo_feature_reason(cpuinfo_t *cip, int feature);
 extern const char *cpuinfo_get_isa_level(cpuinfo_t *cip);
 extern const char *cpuinfo_get_microarchitecture(cpuinfo_t *cip);
 extern const char *cpuinfo_get_architecture(void);

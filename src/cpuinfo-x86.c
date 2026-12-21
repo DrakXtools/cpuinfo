@@ -18,12 +18,16 @@
  *  Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include "sysdeps.h"
 #include <unistd.h>
 #include <ctype.h>
 #include <sys/time.h>
 #if defined __linux__
 #include <sys/utsname.h>
+#include <sched.h>
 #endif
 #include "cpuinfo.h"
 #include "cpuinfo-private.h"
@@ -50,55 +54,85 @@ static int cpuinfo_has_ac(void)
 #endif
 }
 
-static int cpuinfo_has_cpuid(void)
+/* Only immutable, repeated queries are memoized, per descriptor. In
+ * particular CPUID.2 may advance on every call, and subleaves differ. */
+struct cpuid_regs { uint32_t a, b, c, d; };
+typedef struct x86_cpuinfo {
+    uint32_t features[CPUINFO_FEATURES_SZ_(X86)];
+    uint32_t max_basic;
+    unsigned valid;
+    struct cpuid_regs leaves[5];
+} x86_cpuinfo_t;
+
+static uint32_t cpuid_max(const cpuinfo_t *cip)
 {
-    return __get_cpuid_max(0, NULL) != 0;
+    return ((const x86_cpuinfo_t *)cip->opaque)->max_basic;
 }
 
-static void cpuid_count(uint32_t op, uint32_t subleaf, uint32_t *eax,
-                        uint32_t *ebx, uint32_t *ecx, uint32_t *edx)
+static int cpuinfo_has_cpuid(const cpuinfo_t *cip)
 {
-    uint32_t a = 0, b = 0, c = 0, d = 0;
-    if (cpuinfo_has_cpuid())
-        __cpuid_count(op, subleaf, a, b, c, d);
-    if (eax) memcpy(eax, &a, sizeof(a));
-    if (ebx) memcpy(ebx, &b, sizeof(b));
-    if (ecx) memcpy(ecx, &c, sizeof(c));
-    if (edx) memcpy(edx, &d, sizeof(d));
+    return cpuid_max(cip) != 0;
 }
 
-static void cpuid(uint32_t op, uint32_t *eax, uint32_t *ebx,
-                  uint32_t *ecx, uint32_t *edx)
+static int cpuid_slot(uint32_t op, uint32_t subleaf)
 {
-    cpuid_count(op, 0, eax, ebx, ecx, edx);
+    if (subleaf) return -1;
+    switch (op) {
+    case 0: return 0;
+    case 1: return 1;
+    case 7: return 2;
+    case 0x80000000: return 3;
+    case 0x80000001: return 4;
+    default: return -1;
+    }
+}
+
+static void cpuid_count(cpuinfo_t *cip, uint32_t op, uint32_t subleaf,
+                        uint32_t *eax, uint32_t *ebx, uint32_t *ecx, uint32_t *edx)
+{
+    x86_cpuinfo_t *p = cip->opaque;
+    struct cpuid_regs regs = {0};
+    int slot = cpuid_slot(op, subleaf);
+    if (slot >= 0 && (p->valid & (1u << slot))) {
+        regs = p->leaves[slot];
+    } else if (cpuinfo_has_cpuid(cip)) {
+        __cpuid_count(op, subleaf, regs.a, regs.b, regs.c, regs.d);
+        if (slot >= 0) {
+            p->leaves[slot] = regs;
+            p->valid |= 1u << slot;
+        }
+    }
+    if (eax) *eax = regs.a;
+    if (ebx) *ebx = regs.b;
+    if (ecx) *ecx = regs.c;
+    if (edx) *edx = regs.d;
+}
+
+static void cpuid(cpuinfo_t *cip, uint32_t op, uint32_t *eax,
+                  uint32_t *ebx, uint32_t *ecx, uint32_t *edx)
+{
+    cpuid_count(cip, op, 0, eax, ebx, ecx, edx);
 }
 
 /* CPUID vendor bytes are in EBX, EDX, ECX order. A char buffer need
  * not have the alignment required by a uint32_t pointer. */
-static void cpuid_vendor(uint32_t leaf, uint32_t *level, char vendor[13])
+static void cpuid_vendor(cpuinfo_t *cip, uint32_t leaf,
+                         uint32_t *level, char vendor[13])
 {
     uint32_t ebx, ecx, edx;
-    cpuid(leaf, level, &ebx, &ecx, &edx);
+    cpuid(cip, leaf, level, &ebx, &ecx, &edx);
     memcpy(vendor, &ebx, sizeof(ebx));
     memcpy(vendor + 4, &edx, sizeof(edx));
     memcpy(vendor + 8, &ecx, sizeof(ecx));
     vendor[12] = '\0';
 }
 
-// Arch-dependent data
-struct x86_cpuinfo {
-  uint32_t features[CPUINFO_FEATURES_SZ_(X86)];
-};
-
-typedef struct x86_cpuinfo x86_cpuinfo_t;
-
 // Returns a new cpuinfo descriptor
 int cpuinfo_arch_new(struct cpuinfo *cip)
 {
-  x86_cpuinfo_t *p = (x86_cpuinfo_t *)malloc(sizeof(*p));
-  if (p == NULL)
-	return -1;
-  memset(p->features, 0, sizeof(p->features));
+  x86_cpuinfo_t *p = calloc(1, sizeof(*p));
+  if (!p) return -1;
+  p->max_basic = __get_cpuid_max(0, NULL);
   cip->opaque = p;
   return 0;
 }
@@ -118,18 +152,18 @@ int cpuinfo_dump(struct cpuinfo *cip, FILE *out)
   uint32_t eax, ebx, ecx, edx;
 
   char v[13] = { 0, };
-  cpuid_vendor(0, &cpuid_level, v);
+  cpuid_vendor(cip, 0, &cpuid_level, v);
   fprintf(out, "Vendor ID string: '%s'\n", v);
   fprintf(out, "\n");
 
   fprintf(out, "Maximum supported standard level: %08x\n", cpuid_level);
   for (i = 0; i <= cpuid_level; i++) {
-	cpuid(i, &eax, &ebx, &ecx, &edx);
+	cpuid(cip, i, &eax, &ebx, &ecx, &edx);
 	fprintf(out, "%08x: eax %08x, ebx %08x, ecx %08x, edx %08x\n", i, eax, ebx, ecx, edx);
 	if (i == 4) { // special case for cpuid(4)
 	  for (n = 0; /* nothing */; n++) {
 		ecx = n;
-		cpuid_count(4, ecx, &eax, &ebx, &ecx, &edx);
+		cpuid_count(cip, 4, ecx, &eax, &ebx, &ecx, &edx);
 		if ((eax & 0x1f) == 0)
 		  break;
 		fprintf(out, "--- %04d: eax %08x, ebx %08x, ecx %08x, edx %08x\n", n, eax, ebx, ecx, edx);
@@ -139,33 +173,33 @@ int cpuinfo_dump(struct cpuinfo *cip, FILE *out)
   fprintf(out, "\n");
 
   // Extended-level
-  cpuid(0x80000000, &cpuid_level, NULL, NULL, NULL);
+  cpuid(cip, 0x80000000, &cpuid_level, NULL, NULL, NULL);
   if ((cpuid_level & 0xffff0000) == 0x80000000) {
 	fprintf(out, "Maximum supported extended level: %08x\n", cpuid_level);
 	for (i = 0x80000000; i <= cpuid_level; i++) {
-	  cpuid(i, &eax, &ebx, &ecx, &edx);
+	  cpuid(cip, i, &eax, &ebx, &ecx, &edx);
 	  fprintf(out, "%08x: eax %08x, ebx %08x, ecx %08x, edx %08x\n", i, eax, ebx, ecx, edx);
 	}
 	fprintf(out, "\n");
   }
 
   // Transmeta level
-  cpuid(0x80860000, &cpuid_level, NULL, NULL, NULL);
+  cpuid(cip, 0x80860000, &cpuid_level, NULL, NULL, NULL);
   if ((cpuid_level & 0xffff0000) == 0x80860000) {
 	fprintf(out, "Maximum supported Transmeta level: %08x\n", cpuid_level);
 	for (i = 0x80860000; i <= cpuid_level; i++) {
-	  cpuid(i, &eax, &ebx, &ecx, &edx);
+	  cpuid(cip, i, &eax, &ebx, &ecx, &edx);
 	  fprintf(out, "%08x: eax %08x, ebx %08x, ecx %08x, edx %08x\n", i, eax, ebx, ecx, edx);
 	}
 	fprintf(out, "\n");
   }
 
   // Centaur level
-  cpuid(0xc0000000, &cpuid_level, NULL, NULL, NULL);
+  cpuid(cip, 0xc0000000, &cpuid_level, NULL, NULL, NULL);
   if ((cpuid_level & 0xffff0000) == 0xc0000000) {
 	fprintf(out, "Maximum supported Centaur level: %08x\n", cpuid_level);
 	for (i = 0xc0000000; i <= cpuid_level; i++) {
-	  cpuid(i, &eax, &ebx, &ecx, &edx);
+	  cpuid(cip, i, &eax, &ebx, &ecx, &edx);
 	  fprintf(out, "%08x: eax %08x, ebx %08x, ecx %08x, edx %08x\n", i, eax, ebx, ecx, edx);
 	}
 	fprintf(out, "\n");
@@ -180,7 +214,7 @@ int cpuinfo_arch_get_vendor(struct cpuinfo *cip)
   int vendor = -1;
 
   char v[13] = { 0, };
-  cpuid_vendor(0, NULL, v);
+  cpuid_vendor(cip, 0, NULL, v);
 
   if (!strcmp(v, "GenuineIntel"))
 	vendor = CPUINFO_VENDOR_INTEL;
@@ -202,9 +236,9 @@ int cpuinfo_arch_get_vendor(struct cpuinfo *cip)
 	vendor = CPUINFO_VENDOR_NSC;
   else {
 	uint32_t cpuid_level;
-	cpuid(0x80000000, &cpuid_level, NULL, NULL, NULL);
+	cpuid(cip, 0x80000000, &cpuid_level, NULL, NULL, NULL);
 	if ((cpuid_level & 0xffff0000) == 0x80000000) {
-	  cpuid_vendor(0x80000000, NULL, v);
+	  cpuid_vendor(cip, 0x80000000, NULL, v);
 	  if (!strcmp(v, "TransmetaCPU"))
 		vendor = CPUINFO_VENDOR_TRANSMETA;
 	}
@@ -221,7 +255,7 @@ static char *get_model_amd_npt(struct cpuinfo *cip)
 {
   // assume we are a valid AMD NPT Family 0Fh processor
   uint32_t eax, ebx;
-  cpuid(0x80000001, &eax, &ebx, NULL, NULL);
+  cpuid(cip, 0x80000001, &eax, &ebx, NULL, NULL);
   uint32_t BrandId = ebx & 0xffff;
 
   uint32_t PwrLmt = ((BrandId >> 5) & 0xe) | ((BrandId >> 14) & 1);		// BrandId[8:6,14]
@@ -313,14 +347,14 @@ static char *get_model_amd_k8(struct cpuinfo *cip)
 {
   // assume we are a valid AMD K8 Family processor
   uint32_t eax, ebx;
-  cpuid(1, &eax, &ebx, NULL, NULL);
+  cpuid(cip, 1, &eax, &ebx, NULL, NULL);
   uint32_t eightbit_brand_id = ebx & 0xff;
 
   if ((eax & 0xfffcff00) == 0x00040f00)
 	return get_model_amd_npt(cip);
 
   uint32_t ecx, edx;
-  cpuid(0x80000001, NULL, &ebx, &ecx, &edx);
+  cpuid(cip, 0x80000001, NULL, &ebx, &ecx, &edx);
   uint32_t brand_id = ebx & 0xffff;
 
   int BrandTableIndex, NN;
@@ -444,12 +478,12 @@ static char *get_model_amd(struct cpuinfo *cip)
 {
   // assume we are a valid AMD processor
   uint32_t cpuid_level;
-  cpuid(0, &cpuid_level, NULL, NULL, NULL);
+  cpuid(cip, 0, &cpuid_level, NULL, NULL, NULL);
   if (cpuid_level < 1)
 	return NULL;
 
   uint32_t eax;
-  cpuid(1, &eax, NULL, NULL, NULL);
+  cpuid(cip, 1, &eax, NULL, NULL, NULL);
   if ((eax & 0xfff0ff00) == 0x00000f00)
 	return get_model_amd_k8(cip);
 
@@ -492,12 +526,12 @@ static char *get_model_intel(struct cpuinfo *cip)
 {
   // assume we are a valid Intel processor
   uint32_t cpuid_level;
-  cpuid(0, &cpuid_level, NULL, NULL, NULL);
+  cpuid(cip, 0, &cpuid_level, NULL, NULL, NULL);
   if (cpuid_level < 1)
 	return NULL;
 
   uint32_t eax, ebx;
-  cpuid(1, &eax, &ebx, NULL, NULL);
+  cpuid(cip, 1, &eax, &ebx, NULL, NULL);
   const char *processor = NULL;
 
   // check Brand ID
@@ -544,7 +578,7 @@ static char *get_model_centaur(struct cpuinfo *cip)
 {
   // assume we are a valid Centaur processor
   uint32_t eax;
-  cpuid(1, &eax, NULL, NULL, NULL);
+  cpuid(cip, 1, &eax, NULL, NULL, NULL);
 
   const char *processor = NULL;
   switch ((eax >> 4) & 0xff) {
@@ -676,13 +710,13 @@ char *cpuinfo_arch_get_model(struct cpuinfo *cip)
 
   if (model == NULL) {
 	uint32_t cpuid_level;
-	cpuid(0x80000000, &cpuid_level, NULL, NULL, NULL);
+	cpuid(cip, 0x80000000, &cpuid_level, NULL, NULL, NULL);
 	if ((cpuid_level & 0xffff0000) == 0x80000000 && cpuid_level >= 0x80000004) {
 	  D(bug("cpuinfo_get_model: cpuid(0x80000002)\n"));
 	  union { uint32_t r[13]; char str[52]; } m = { { 0, } };
-	  cpuid(0x80000002, &m.r[0], &m.r[1], &m.r[2], &m.r[3]);
-	  cpuid(0x80000003, &m.r[4], &m.r[5], &m.r[6], &m.r[7]);
-	  cpuid(0x80000004, &m.r[8], &m.r[9], &m.r[10], &m.r[11]);
+	  cpuid(cip, 0x80000002, &m.r[0], &m.r[1], &m.r[2], &m.r[3]);
+	  cpuid(cip, 0x80000003, &m.r[4], &m.r[5], &m.r[6], &m.r[7]);
+	  cpuid(cip, 0x80000004, &m.r[8], &m.r[9], &m.r[10], &m.r[11]);
 	  model = sanitize_brand_string(m.str);
 	}
   }
@@ -742,13 +776,13 @@ int cpuinfo_arch_get_frequency(struct cpuinfo *cip)
 
   // Make sure TSC is available
   uint32_t edx;
-  cpuid(1, NULL, NULL, NULL, &edx);
+  cpuid(cip, 1, NULL, NULL, NULL, &edx);
   if ((edx & (1 << 4)) == 0)
 	return os_get_frequency();
 
   uint32_t mhz;
-  if (__get_cpuid_max(0, NULL) >= 0x16) {
-    cpuid(0x16, &mhz, NULL, NULL, NULL);
+  if (cpuid_max(cip) >= 0x16) {
+    cpuid(cip, 0x16, &mhz, NULL, NULL, NULL);
     if (mhz & 0xffff) return mhz & 0xffff;
   }
   int os_mhz = os_get_frequency();
@@ -765,12 +799,12 @@ int cpuinfo_arch_get_frequency(struct cpuinfo *cip)
 }
 
 // Get processor socket ID
-static int cpuinfo_get_socket_amd(void)
+static int cpuinfo_get_socket_amd(struct cpuinfo *cip)
 {
   int socket = -1;
 
   uint32_t eax;
-  cpuid(1, &eax, NULL, NULL, NULL);
+  cpuid(cip, 1, &eax, NULL, NULL, NULL);
   if ((eax & 0xfff0ff00) == 0x00000f00) {	// AMD K8
 	// Factored from AMD Revision Guide, rev 3.59
 	switch ((eax >> 4) & 0xf) {
@@ -789,7 +823,7 @@ static int cpuinfo_get_socket_amd(void)
 	}
 	if ((eax & 0xfffcff00) == 0x00040f00) {
 	  // AMD NPT Family 0Fh (Orleans/Manila)
-	  cpuid(0x80000001, &eax, NULL, NULL, NULL);
+	  cpuid(cip, 0x80000001, &eax, NULL, NULL, NULL);
 	  switch ((eax >> 4) & 3) {
 	  case 0:
 		socket = CPUINFO_SOCKET_S1;
@@ -812,7 +846,7 @@ int cpuinfo_arch_get_socket(struct cpuinfo *cip)
   int socket = -1;
 
   if (cpuinfo_get_vendor(cip) == CPUINFO_VENDOR_AMD)
-	socket = cpuinfo_get_socket_amd();
+	socket = cpuinfo_get_socket_amd(cip);
 
   return socket;
 }
@@ -822,21 +856,25 @@ int cpuinfo_arch_get_cores(struct cpuinfo *cip)
 {
   uint32_t eax, ecx;
 
+#ifdef __linux__
+  int cores = cpuinfo_linux_topology(1);
+  if (cores > 0) return cores;
+#endif
   /* Intel Dual Core characterisation */
   if (cpuinfo_get_vendor(cip) == CPUINFO_VENDOR_INTEL) {
-	cpuid(0, &eax, NULL, NULL, NULL);
+	cpuid(cip, 0, &eax, NULL, NULL, NULL);
 	if (eax >= 4) {
 	  ecx = 0;
-	  cpuid(4, &eax, NULL, &ecx, NULL);
+	  cpuid(cip, 4, &eax, NULL, &ecx, NULL);
 	  return 1 + ((eax >> 26) & 0x3f);
 	}
   }
 
   /* AMD Dual Core characterisation */
   else if (cpuinfo_get_vendor(cip) == CPUINFO_VENDOR_AMD) {
-	cpuid(0x80000000, &eax, NULL, NULL, NULL);
+	cpuid(cip, 0x80000000, &eax, NULL, NULL, NULL);
 	if (eax >= 0x80000008) {
-	  cpuid(0x80000008, NULL, NULL, &ecx, NULL);
+	  cpuid(cip, 0x80000008, NULL, NULL, &ecx, NULL);
 	  return 1 + (ecx & 0xff);
 	}
   }
@@ -848,14 +886,18 @@ int cpuinfo_arch_get_cores(struct cpuinfo *cip)
 int cpuinfo_arch_get_threads(struct cpuinfo *cip)
 {
   uint32_t eax, ebx, edx;
+#ifdef __linux__
+  int threads = cpuinfo_linux_topology(0);
+  if (threads > 0) return threads;
+#endif
 
   switch (cpuinfo_get_vendor(cip)) {
   case CPUINFO_VENDOR_INTEL:
 	/* Check for Hyper Threading Technology activated */
 	/* See "Intel Processor Identification and the CPUID Instruction" (3.3 Feature Flags) */
-	cpuid(0, &eax, NULL, NULL, NULL);
+	cpuid(cip, 0, &eax, NULL, NULL, NULL);
 	if (eax >= 1) {
-	  cpuid(1, NULL, &ebx, NULL, &edx);
+	  cpuid(cip, 1, NULL, &ebx, NULL, &edx);
 	  if (edx & (1 << 28)) { /* HTT flag */
 		int n_cores = cpuinfo_get_cores(cip);
 		assert(n_cores > 0);
@@ -951,7 +993,7 @@ static int has_cache_info_errata_amd(struct cpuinfo *cip, int errata)
 {
   // XXX store F/M/S fields in x86_cpuinfo_t
   uint32_t eax;
-  cpuid(1, &eax, NULL, NULL, NULL);
+  cpuid(cip, 1, &eax, NULL, NULL, NULL);
   if ((eax & 0xfff) == 0x630) {
 	if (errata == CACHE_INFO_ERRATA_AMD_DURON) {
 	  D(bug("cpuinfo_get_cache: errata for AMD K7 processors with CPUID=630h (Duron)\n"));
@@ -965,7 +1007,7 @@ static int has_cache_info_errata_centaur(struct cpuinfo *cip, int errata)
 {
   // XXX store F/M/S fields in x86_cpuinfo_t
   uint32_t eax;
-  cpuid(1, &eax, NULL, NULL, NULL);
+  cpuid(cip, 1, &eax, NULL, NULL, NULL);
   switch ((eax >> 4) & 0xff) {
   case 0x67:
   case 0x68:
@@ -997,10 +1039,10 @@ static inline int has_cache_info_errata(struct cpuinfo *cip, int errata)
   return 0;
 }
 
-cpuinfo_list_t cpuinfo_arch_get_caches(struct cpuinfo *cip)
+static cpuinfo_list_t x86_caches(struct cpuinfo *cip)
 {
   uint32_t cpuid_level;
-  cpuid(0, &cpuid_level, NULL, NULL, NULL);
+  cpuid(cip, 0, &cpuid_level, NULL, NULL, NULL);
 
   cpuinfo_list_t caches_list = NULL;
   cpuinfo_cache_descriptor_t cache_desc;
@@ -1013,7 +1055,7 @@ cpuinfo_list_t cpuinfo_arch_get_caches(struct cpuinfo *cip)
 	int saw_L1I_cache = 0;
 	for (;;) {
 	  ecx = count;
-	  cpuid_count(4, ecx, &eax, &ebx, &ecx, &edx);
+	  cpuid_count(cip, 4, ecx, &eax, &ebx, &ecx, &edx);
 	  int cache_type = eax & 0x1f;
 	  if (cache_type == 0)
 		break;
@@ -1033,6 +1075,8 @@ cpuinfo_list_t cpuinfo_arch_get_caches(struct cpuinfo *cip)
           if (kib > INT32_MAX) break;
           cache_desc.size = (int)kib;
 	  cpuinfo_caches_list_insert(&cache_desc);
+          caches_list->detail.line_size = (int)L;
+          caches_list->detail.ways = (int)W;
 	  ++count;
 	  if (cache_desc.type == CPUINFO_CACHE_TYPE_CODE && cache_desc.level == 1)
 		saw_L1I_cache = 1;
@@ -1048,10 +1092,10 @@ cpuinfo_list_t cpuinfo_arch_get_caches(struct cpuinfo *cip)
 	uint32_t regs[4];
 	uint8_t *dp = (uint8_t *)regs;
 	D(bug("cpuinfo_get_cache: cpuid(2)\n"));
-	cpuid(2, &regs[0], NULL, NULL, NULL);
+	cpuid(cip, 2, &regs[0], NULL, NULL, NULL);
 	n = regs[0] & 0xff;						// number of times to iterate
 	for (i = 0; i < n; i++) {
-	  cpuid(2, &regs[0], &regs[1], &regs[2], &regs[3]);
+	  cpuid(cip, 2, &regs[0], &regs[1], &regs[2], &regs[3]);
 	  for (j = 0; j < 4; j++) {
 		if (regs[j] & 0x80000000)
 		  regs[j] = 0;
@@ -1073,11 +1117,11 @@ cpuinfo_list_t cpuinfo_arch_get_caches(struct cpuinfo *cip)
 	return caches_list;
   }
 
-  cpuid(0x80000000, &cpuid_level, NULL, NULL, NULL);
+  cpuid(cip, 0x80000000, &cpuid_level, NULL, NULL, NULL);
   if ((cpuid_level & 0xffff0000) == 0x80000000 && cpuid_level >= 0x80000005) {
 	uint32_t ecx, edx;
 	D(bug("cpuinfo_get_cache: cpuid(0x80000005)\n"));
-	cpuid(0x80000005, NULL, NULL, &ecx, &edx);
+	cpuid(cip, 0x80000005, NULL, NULL, &ecx, &edx);
 	cache_desc.level = 1;
 	cache_desc.type = CPUINFO_CACHE_TYPE_CODE;
 	cache_desc.size = (edx >> 24) & 0xff;
@@ -1088,7 +1132,7 @@ cpuinfo_list_t cpuinfo_arch_get_caches(struct cpuinfo *cip)
 	cpuinfo_caches_list_insert(&cache_desc);
 	if (cpuid_level >= 0x80000006) {
 	  D(bug("cpuinfo_get_cache: cpuid(0x80000006)\n"));
-	  cpuid(0x80000006, NULL, NULL, &ecx, NULL);
+	  cpuid(cip, 0x80000006, NULL, NULL, &ecx, NULL);
 	  if (has_cache_info_errata(cip, CACHE_INFO_ERRATA_VIA_C3_1)) {
 		if (((ecx >> 16) & 0xffff) != 0) {
 		  cache_desc.level = 2;
@@ -1116,6 +1160,19 @@ cpuinfo_list_t cpuinfo_arch_get_caches(struct cpuinfo *cip)
   }
 
   return NULL;
+}
+
+cpuinfo_list_t cpuinfo_arch_get_caches(cpuinfo_t *cip)
+{
+#ifdef __linux__
+    int cpu = sched_getcpu();
+#endif
+    cpuinfo_list_t list = x86_caches(cip);
+#ifdef __linux__
+    if (list && cpu >= 0 && cpu == sched_getcpu())
+        cpuinfo_linux_match_caches(list, cpu);
+#endif
+    return list;
 }
 
 static int bsf_clobbers_eflags(void)
@@ -1179,11 +1236,11 @@ int cpuinfo_arch_has_feature(struct cpuinfo *cip, unsigned long feature)
 	cpuinfo_feature_set_bit(cip, CPUINFO_FEATURE_X86);
 	if(cpuinfo_has_ac())
 	    feature_set_bit(AC);
-	if(cpuinfo_has_cpuid()) {
+	if(cpuinfo_has_cpuid(cip)) {
 	    feature_set_bit(CPUID);
     
 	    uint32_t eax = 0, ecx = 0, edx = 0;
-	    cpuid(1, NULL, NULL, &ecx, &edx);
+	    cpuid(cip, 1, NULL, NULL, &ecx, &edx);
 	    if (edx & (1 << 0))
 		feature_set_bit(FPU);
 	    if (edx & (1 << 1))
@@ -1304,9 +1361,9 @@ int cpuinfo_arch_has_feature(struct cpuinfo *cip, unsigned long feature)
 	    if (ecx & (1u << 31))
 		feature_set_bit(HYPERVISOR);
 
-	    if (__get_cpuid_max(0, NULL) >= 7) {
+	    if (cpuid_max(cip) >= 7) {
                 uint32_t ebx;
-                cpuid(7, &eax, &ebx, NULL, &edx);
+                cpuid(cip, 7, &eax, &ebx, NULL, &edx);
                 if (ebx & (1u << 3)) feature_set_bit(BMI1);
                 if (ebx & (1u << 5)) feature_set_bit(AVX2);
                 if (ebx & (1u << 8)) feature_set_bit(BMI2);
@@ -1319,13 +1376,13 @@ int cpuinfo_arch_has_feature(struct cpuinfo *cip, unsigned long feature)
                 if (edx & (1u << 24)) feature_set_bit(AMX_TILE);
                 if (edx & (1u << 25)) feature_set_bit(AMX_INT8);
                 if (eax >= 1) {
-                    cpuid_count(7, 1, NULL, NULL, NULL, &edx);
+                    cpuid_count(cip, 7, 1, NULL, NULL, NULL, &edx);
                     if (edx & (1u << 19)) feature_set_bit(AVX10);
                 }
             }
-                cpuid(0x80000000, &eax, NULL, NULL, NULL);
+                cpuid(cip, 0x80000000, &eax, NULL, NULL, NULL);
 	    if ((eax & 0xffff0000) == 0x80000000 && eax >= 0x80000001) {
-		cpuid(0x80000001, NULL, NULL, &ecx, &edx);
+		cpuid(cip, 0x80000001, NULL, NULL, &ecx, &edx);
                 if (edx & (1u << 11)) feature_set_bit(SYSCALL);
 		if (ecx & (1 << 0))
 		    feature_set_bit(LAHF64);
@@ -1427,18 +1484,24 @@ int cpuinfo_arch_has_feature(struct cpuinfo *cip, unsigned long feature)
 
 #define HAS(id) cpuinfo_has_feature(cip, CPUINFO_FEATURE_X86_##id)
 
-int cpuinfo_can_use_feature(cpuinfo_t *cip, int feature)
+static const char *vector_state_reason(unsigned mask, uint32_t low)
 {
-    if (!cpuinfo_has_feature(cip, feature)) return 0;
+    if ((low & 0x6) != 0x6) return "xcr0_xmm_ymm_disabled";
+    return (low & mask) == mask ? NULL : "xcr0_opmask_zmm_disabled";
+}
+
+const char *cpuinfo_feature_reason(cpuinfo_t *cip, int feature)
+{
+    if (!cpuinfo_has_feature(cip, feature)) return "not_advertised";
     unsigned mask;
     switch (feature) {
     case CPUINFO_FEATURE_X86_AMX_TILE:
     case CPUINFO_FEATURE_X86_AMX_BF16:
     case CPUINFO_FEATURE_X86_AMX_INT8:
         /* XCR0 alone cannot establish tile data permission. */
-        return 0;
+        return "thread_permission_unverified";
     case CPUINFO_FEATURE_X86_XSAVE:
-        return HAS(OSXSAVE);
+        return HAS(OSXSAVE) ? NULL : "missing_osxsave";
     case CPUINFO_FEATURE_X86_AVX:
     case CPUINFO_FEATURE_X86_AVX2:
     case CPUINFO_FEATURE_X86_F16C:
@@ -1450,19 +1513,22 @@ int cpuinfo_can_use_feature(cpuinfo_t *cip, int feature)
     case CPUINFO_FEATURE_X86_AVX512BW:
     case CPUINFO_FEATURE_X86_AVX512VL:
     case CPUINFO_FEATURE_X86_AVX512CD:
-        if (!HAS(AVX512F)) return 0;
+        if (!HAS(AVX512F)) return "missing_avx512f";
         /* fall through */
     case CPUINFO_FEATURE_X86_AVX512F:
     case CPUINFO_FEATURE_X86_AVX10:
         mask = 0xe6; /* XMM, YMM, opmask and ZMM */
         break;
     default:
-        return 1;
+        return NULL;
     }
-    if (!HAS(AVX) || !HAS(XSAVE) || !HAS(OSXSAVE)) return 0;
+    if (!HAS(AVX)) return "missing_avx";
+    if (!HAS(XSAVE)) return "missing_xsave";
+    if (!HAS(OSXSAVE)) return "missing_osxsave";
+    /* XCR0 is execution state, not cacheable CPUID data. */
     uint32_t low, high;
     __asm__ volatile ("xgetbv" : "=a"(low), "=d"(high) : "c"(0));
-    return (low & mask) == mask;
+    return vector_state_reason(mask, low);
 }
 
 const char *cpuinfo_get_isa_level(cpuinfo_t *cip)
@@ -1483,8 +1549,8 @@ const char *cpuinfo_get_isa_level(cpuinfo_t *cip)
 
 const char *cpuinfo_get_microarchitecture(cpuinfo_t *cip)
 {
-    if (!cip || !cpuinfo_has_cpuid()) return NULL;
+    if (!cip || !cpuinfo_has_cpuid(cip)) return NULL;
     uint32_t sig;
-    cpuid(1, &sig, NULL, NULL, NULL);
+    cpuid(cip, 1, &sig, NULL, NULL, NULL);
     return cpuinfo_decode_x86(cpuinfo_get_vendor(cip), sig);
 }

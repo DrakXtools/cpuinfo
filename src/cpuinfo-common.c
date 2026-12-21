@@ -64,6 +64,9 @@ void cpuinfo_destroy(cpuinfo_t *cip)
 	cpuinfo_arch_destroy(cip);
 	if (cip->model)
 	  free(cip->model);
+        for (int i = 0; i < cip->cache_info.count; ++i)
+            free((void *)cip->cache_details[i].shared_cpu_list);
+        free(cip->cache_details);
 	if (cip->cache_info.descriptors)
 	  free((void *)cip->cache_info.descriptors);
 	free(cip);
@@ -167,8 +170,8 @@ int cpuinfo_get_threads(cpuinfo_t *cip)
 // Cache descriptor comparator
 static int cache_desc_compare(const void *a, const void *b)
 {
-  const cpuinfo_cache_descriptor_t *cdp1 = (const cpuinfo_cache_descriptor_t *)a;
-  const cpuinfo_cache_descriptor_t *cdp2 = (const cpuinfo_cache_descriptor_t *)b;
+  const cpuinfo_cache_descriptor_t *cdp1 = &((const cpuinfo_cache_detail_t *)a)->descriptor;
+  const cpuinfo_cache_descriptor_t *cdp2 = &((const cpuinfo_cache_detail_t *)b)->descriptor;
 
   if (cdp1->type == cdp2->type)
 	return cdp1->level - cdp2->level;
@@ -215,27 +218,38 @@ const cpuinfo_cache_t *cpuinfo_get_caches(cpuinfo_t *cip)
 #endif
 	cpuinfo_list_t caches_list = cpuinfo_arch_get_caches(cip);
 	if (caches_list) {
-	  int i;
-	  cpuinfo_list_t p = caches_list;
-	  while (p) {
-		++count;
-		p = p->next;
-	  }
-	  if ((descs = calloc(count, sizeof(*descs))) != NULL) {
-		p = caches_list;
-		for (i = 0; i < count; i++) {
-		  memcpy(&descs[i], p->data, sizeof(*descs));
-		  p = p->next;
-		}
-		qsort(descs, count, sizeof(*descs), cache_desc_compare);
-	  }
-	  cpuinfo_list_clear(&caches_list);
-          if (!descs) return NULL;
+          for (cpuinfo_list_t p = caches_list; p; p = p->next) ++count;
+          descs = calloc(count, sizeof(*descs));
+          cpuinfo_cache_detail_t *details = calloc(count, sizeof(*details));
+          if (!descs || !details) {
+              free(descs);
+              free(details);
+              cpuinfo_list_clear(&caches_list);
+              return NULL;
+          }
+          int i = 0;
+          for (cpuinfo_list_t p = caches_list; p; p = p->next) {
+              details[i] = p->detail;
+              memcpy(&details[i++].descriptor, p->data, sizeof(*descs));
+              p->detail.shared_cpu_list = NULL; /* ownership transferred */
+          }
+          cpuinfo_list_clear(&caches_list);
+          qsort(details, count, sizeof(*details), cache_desc_compare);
+          for (i = 0; i < count; ++i) descs[i] = details[i].descriptor;
+          cip->cache_details = details;
 	}
 	cip->cache_info.count = count;
 	cip->cache_info.descriptors = descs;
   }
   return &cip->cache_info;
+}
+
+const cpuinfo_cache_detail_t *cpuinfo_get_cache_detail(cpuinfo_t *cip, int index)
+{
+    if (index < 0) return NULL;
+    const cpuinfo_cache_t *caches = cpuinfo_get_caches(cip);
+    if (!caches || index >= caches->count) return NULL;
+    return &cip->cache_details[index];
 }
 
 // Returns 1 if CPU supports the specified feature
@@ -753,6 +767,7 @@ int cpuinfo_list_clear(cpuinfo_list_t *lp)
   while (p) {
 	d = p;
 	p = p->next;
+        free((void *)d->detail.shared_cpu_list);
         free((void *)d->data);
 	free(d);
   }
@@ -767,6 +782,7 @@ int (cpuinfo_list_insert)(cpuinfo_list_t *lp, const void *ptr, int size)
   cpuinfo_list_t p = (cpuinfo_list_t)malloc(sizeof(*p));
   if (p == NULL)
 	return -1;
+  p->detail = (cpuinfo_cache_detail_t){0};
   p->next = *lp;
   if ((p->data = malloc(size)) == NULL) {
 	free(p);
@@ -809,10 +825,15 @@ int read_sys_int_str(const char *path)
 
 const char *cpuinfo_get_architecture(void) { return TARGET_ARCH; }
 
-#if !defined(__x86_64__) && !defined(__i386__)
 int cpuinfo_can_use_feature(cpuinfo_t *cip, int feature)
 {
-    return cpuinfo_has_feature(cip, feature);
+    return cpuinfo_feature_reason(cip, feature) == NULL;
+}
+
+#if !defined(__x86_64__) && !defined(__i386__)
+const char *cpuinfo_feature_reason(cpuinfo_t *cip, int feature)
+{
+    return cpuinfo_has_feature(cip, feature) ? NULL : "not_advertised";
 }
 
 const char *cpuinfo_get_isa_level(cpuinfo_t *cip) { return cip ? cip->isa_level : NULL; }
@@ -821,42 +842,3 @@ const char *cpuinfo_get_microarchitecture(cpuinfo_t *cip)
     return cip ? cip->microarchitecture : NULL;
 }
 #endif
-
-/* Linux exports a list such as 0-3,8-11 for each topology level. */
-static int cpu_list_size(const char *path)
-{
-    char *list = read_sys_str(path);
-    if (!list) return -1;
-    char *p = list;
-    int count = 0;
-    while (*p) {
-        char *end;
-        long first = strtol(p, &end, 10);
-        if (end == p || first < 0 || first > INT32_MAX) goto invalid;
-        long last = first;
-        if (*end == '-') {
-            p = end + 1;
-            last = strtol(p, &end, 10);
-            if (end == p || last < first || last > INT32_MAX) goto invalid;
-        }
-        if (last - first >= INT32_MAX - count) goto invalid;
-        count += (int)(last - first) + 1;
-        if (!*end || *end == '\n') break;
-        if (*end != ',') goto invalid;
-        p = end + 1;
-    }
-    free(list);
-    return count;
-invalid:
-    free(list);
-    return -1;
-}
-
-int cpuinfo_linux_topology(int cores)
-{
-    int threads = cpu_list_size("devices/system/cpu/cpu0/topology/thread_siblings_list");
-    if (!cores || threads < 1) return threads;
-    int package = cpu_list_size("devices/system/cpu/cpu0/topology/core_siblings_list");
-    if (package < 1 || package % threads) return -1;
-    return package / threads;
-}

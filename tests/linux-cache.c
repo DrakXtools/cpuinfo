@@ -89,7 +89,19 @@ static void check_list(const char *path, bool empty)
 {
     cpuinfo_list_t list = cpuinfo_linux_caches_from(path);
     bool seen[COUNT] = { false };
-    for (cpuinfo_list_t p = list; p; p = p->next) check_desc(p->data, seen);
+    for (cpuinfo_list_t p = list; p; p = p->next) {
+        check_desc(p->data, seen);
+        const cpuinfo_cache_descriptor_t *d = p->data;
+        if (d->level == 4) {
+            assert(!p->detail.line_size && !p->detail.ways && !p->detail.shared_cpu_list);
+        } else {
+            assert(p->detail.line_size == 64);
+            assert(p->detail.ways == (d->level == 2 ? 16 : 8));
+            assert(p->detail.shared_cpu_list);
+            assert(!strcmp(p->detail.shared_cpu_list,
+                           d->type == CPUINFO_CACHE_TYPE_CODE ? "0" : "0-1,8"));
+        }
+    }
     for (size_t i = 0; i < COUNT; ++i) assert(seen[i] == !empty);
     cpuinfo_list_clear(&list);
     assert(!list);
@@ -108,6 +120,11 @@ static void check_public(bool empty)
         assert(c->descriptors[i].type == expected[i].type);
         assert(c->descriptors[i].level == expected[i].level);
         assert(c->descriptors[i].size == expected[i].size);
+        const cpuinfo_cache_detail_t *d = cpuinfo_get_cache_detail(cpu, (int)i);
+        assert(d && d->line_size == (i == 4 ? 0 : 64));
+        assert(d->ways == (i == 4 ? 0 : i == 2 ? 16 : 8));
+        if (i == 4) assert(!d->shared_cpu_list);
+        else assert(d->shared_cpu_list && !strcmp(d->shared_cpu_list, i ? "0-1,8" : "0"));
     }
     cpuinfo_destroy(cpu);
 }
@@ -116,6 +133,12 @@ static void check_public(bool empty)
 int main(int argc, char **argv)
 {
     assert(argc == 3);
+    if (!strcmp(argv[2], "hybrid") || !strcmp(argv[2], "incomplete")) {
+        assert(cpuinfo_linux_topology_from(argv[1], 0) == 2);
+        assert(cpuinfo_linux_topology_from(argv[1], 1) ==
+               (!strcmp(argv[2], "hybrid") ? 8 : -1));
+        return 0;
+    }
     assert(!strcmp(argv[2], "empty") || !strcmp(argv[2], "valid"));
     bool empty = !strcmp(argv[2], "empty");
 #ifndef CACHE_PARSER_ONLY

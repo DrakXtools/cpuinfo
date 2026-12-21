@@ -1,7 +1,7 @@
 # Shared by native and QEMU C/Python cache regression tests.
 cache_fixture_arch() {
     case "$1" in
-        mips|mipsel|mips64|mips64el|riscv32|riscv64|loongarch64) return 0 ;;
+        arm|aarch64|mips|mipsel|mips64|mips64el|riscv32|riscv64|loongarch64) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -27,6 +27,16 @@ cache_fixture() {
     cache_fixture_entry "$cache_dir" 40 2 Unified 2M
     cache_fixture_entry "$cache_dir" 41 3 Unified 8M
     cache_fixture_entry "$cache_dir" 50 4 Unified 2147483647K
+    for idx in 0 2 40 41; do
+        echo 64 > "$cache_dir/index$idx/coherency_line_size"
+        echo 8 > "$cache_dir/index$idx/ways_of_associativity"
+        echo 0-1,8 > "$cache_dir/index$idx/shared_cpu_list"
+    done
+    echo 0 > "$cache_dir/index0/shared_cpu_list"
+    echo 16 > "$cache_dir/index40/ways_of_associativity"
+    echo 0-1,1 > "$cache_dir/index50/shared_cpu_list"
+    echo 8x > "$cache_dir/index50/ways_of_associativity"
+    echo 0 > "$cache_dir/index50/coherency_line_size"
     cache_fixture_entry "$cache_dir" 1 1 Data 64K
     rm -f "$cache_dir/index1/size"
     cache_fixture_entry "$cache_dir" 3 1 Unknown 64K

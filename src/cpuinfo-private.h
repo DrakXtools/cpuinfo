@@ -37,6 +37,7 @@ struct cpuinfo {
   int socket;											// CPU socket type
   int n_cores;											// Number of CPU cores
   int n_threads;										// Number of threads per CPU core
+  cpuinfo_cache_detail_t *cache_details;
   cpuinfo_cache_t cache_info;							// Cache descriptors
   uint32_t features[CPUINFO_FEATURES_SZ_(COMMON)];		// Common CPU features
   void *opaque;											// Arch-dependent data
@@ -48,6 +49,7 @@ struct cpuinfo {
 
 typedef struct cpuinfo_list {
   const void *data;
+  cpuinfo_cache_detail_t detail;
   struct cpuinfo_list *next;
 } *cpuinfo_list_t;
 
@@ -119,6 +121,8 @@ extern int cpuinfo_arch_has_feature(struct cpuinfo *cip, unsigned long feature) 
 
 #ifdef __linux__
 extern cpuinfo_list_t cpuinfo_linux_caches(void) attribute_hidden;
+extern void cpuinfo_linux_match_caches(cpuinfo_list_t caches, int id) attribute_hidden;
+extern int cpuinfo_linux_topology_from(const char *root, int cores) attribute_hidden;
 /* Private path-based entry point for deterministic sysfs regression tests. */
 extern cpuinfo_list_t cpuinfo_linux_caches_from(const char *path) attribute_hidden;
 #endif

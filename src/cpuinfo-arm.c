@@ -136,7 +136,11 @@ int cpuinfo_arch_get_threads(struct cpuinfo *cip)
 
 cpuinfo_list_t cpuinfo_arch_get_caches(struct cpuinfo *cip)
 {
+#ifdef __linux__
+    return cpuinfo_linux_caches();
+#else
     return NULL;
+#endif
 }
 
 // Returns features table

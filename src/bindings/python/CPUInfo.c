@@ -48,7 +48,11 @@ static PyObject *snapshot(PyObject *module, PyObject *unused)
             : PyUnicode_FromFormat("L%d %s cache", d->level,
                                    cpuinfo_string_of_cache_type(d->type));
         if (!name) goto done;
-        PyObject *entry = Py_BuildValue("(OL)", name, (long long)d->size * 1024);
+        /* Pass the 64-bit value directly, not through variadic arguments
+         * (notably on 32-bit guest ABIs). The Python tuple API is unchanged. */
+        PyObject *bytes = PyLong_FromLongLong((long long)d->size * 1024);
+        PyObject *entry = bytes ? PyTuple_Pack(2, name, bytes) : NULL;
+        Py_XDECREF(bytes);
         Py_DECREF(name);
         if (!entry) goto done;
         PyTuple_SET_ITEM(caches, i, entry);

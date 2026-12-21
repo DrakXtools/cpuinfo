@@ -35,7 +35,28 @@ import threading
 from CPUInfo import CPUInfo
 
 assert gil_enabled() == expected_gil
+# qemu-python.sh and qemu-dynamic.sh install this fixture for the shared
+# Linux cache backends. Check bytes, ordering and the legacy aggregate API.
+fixture_arch = arch in {"mips", "mipsel", "mips64", "mips64el",
+                        "riscv32", "riscv64", "loongarch64"}
+expected_caches = (("L1 code cache", 32 * 1024),
+                   ("L1 data cache", 64 * 1024),
+                   ("L2 unified cache", 2 * 1024**2),
+                   ("L3 unified cache", 8 * 1024**2),
+                   ("L4 unified cache", (2**31 - 1) * 1024))
+
+
+def check_caches(cpu):
+    assert isinstance(cpu.caches, tuple)
+    assert json.loads(cpu.to_json())["caches"] == [list(d) for d in cpu.caches]
+    if fixture_arch:
+        assert cpu.caches == expected_caches, (threading.current_thread().name,
+                                               cpu.caches, expected_caches)
+        assert cpu.cache == (96 * 1024, 2 * 1024**2, 8 * 1024**2), cpu.cache
+
+
 shared = CPUInfo()
+check_caches(shared)
 assert shared.architecture == arch
 assert shared.supports(sys.byteorder + "endian")
 assert not shared.supports("nonexistent-instruction")
@@ -54,6 +75,7 @@ def exercise(index):
     for i in range(16):
         cpu = CPUInfo() if i % 2 else shared
         assert cpu.architecture == arch
+        check_caches(cpu)
         flags = cpu.features
         flags["general"].clear()
         assert cpu.features["general"]

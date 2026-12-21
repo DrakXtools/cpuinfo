@@ -51,4 +51,9 @@ case $interp in
     /lib/ld-musl-*.so.1) ln -sf libc.so "$root/loader$interp" ;;
     *) echo "Unexpected interpreter $interp" >&2; exit 1 ;;
 esac
+# Add sysfs to the existing private loader prefix; never replace the loader.
+. "$root/tests/cache-fixture.sh"
+if cache_fixture_arch "$arch"; then
+    cache_fixture "$root/loader"
+fi
 PYTHONPATH="$src/Lib:$build/mod" timeout 180 "$RUNNER" -L "$root/loader" -E LD_LIBRARY_PATH="$root" ./python -BS -Werror::RuntimeWarning "$root/tests/guest_python.py" "$cpu" "$mode" "$version" "$build/mod/_cpuinfo_native$suffix"

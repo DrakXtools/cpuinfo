@@ -224,10 +224,20 @@ CI runs the static library tests, CLI and guest capability checks.
 Selected CPU profiles also verify actual ID decoding. tests/uarch.c
 exercises IDs independently of the host, including unknown IDs.
 
+Linux cache discovery on MIPS, RISC-V and LoongArch uses the cpu0 sysfs
+cache hierarchy, with no fixed index limit. It reports per-cache sizes
+in KiB (bytes in Python), not aggregate system-wide capacities. Missing
+or malformed entries are ignored; MIPS retains its CPU model check and
+IRIX retains its inventory-based backend.
+
 QEMU user mode exposes the host filesystem. Sysfs topology, cache sizes
-and device-tree identity are not guest hardware validation. MIPS Linux
-tests overlay synthetic /proc and /sys data using QEMU -L. The mips64el
-job also builds a MIPS III executable for the Loongson-2F CPU model. IA-64 has no qemu-user target.
+and device-tree identity are not guest hardware validation. C and Python
+cache tests for MIPS, RISC-V and LoongArch overlay synthetic /proc and
+/sys data using QEMU -L; missing attributes do not fall back to host
+sysfs once the fixture directory is opened. The mips64el job also builds
+a MIPS III executable for the Loongson-2F CPU model. IA-64 has no
+qemu-user target. Native parser tests can be run after a static Linux
+build with: sh tests/linux-cache.sh native
 The shared Python extension also runs on native x86-64 and AArch64.
 
 QEMU Python checks

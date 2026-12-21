@@ -24,7 +24,6 @@
 
 #ifdef __linux__
 #include <sys/auxv.h>
-#include <limits.h>
 #endif
 #if defined __sgi
 #include <invent.h>
@@ -308,45 +307,6 @@ static void mips_caps(struct cpuinfo *cpu, unsigned long caps)
     cpuinfo_feature_set_bit(cpu, CPUINFO_FEATURE_SIMD);
   if (sizeof(void *) == 8) cpuinfo_feature_set_bit(cpu, CPUINFO_FEATURE_64BIT);
 }
-
-static int mips_cache_kib(const char *s)
-{
-  if (!s || *s < '0' || *s > '9') return 0;
-  char *end;
-  unsigned long n = strtoul(s, &end, 10);
-  int scale = *end == 'M' ? 1024 : 1;
-  if (*end != 'K' && *end != 'M') return 0;
-  if (end[1] && strcmp(end + 1, "\n")) return 0;
-  return n > INT_MAX / (unsigned long)scale ? 0 : (int)n * scale;
-}
-
-static cpuinfo_list_t mips_caches(void)
-{
-  cpuinfo_list_t list = NULL;
-  for (int i = 0; i < 32; ++i) {
-    char path[96];
-    snprintf(path, sizeof(path), "devices/system/cpu/cpu0/cache/index%d/level", i);
-    int level = read_sys_int_str(path);
-    if (level < 0) break;
-    snprintf(path, sizeof(path), "devices/system/cpu/cpu0/cache/index%d/type", i);
-    char *kind = read_sys_str(path);
-    if (!kind) continue;
-    kind[strcspn(kind, "\n")] = 0;
-    int type = !strcmp(kind, "Instruction") ? CPUINFO_CACHE_TYPE_CODE :
-               !strcmp(kind, "Data") ? CPUINFO_CACHE_TYPE_DATA :
-               !strcmp(kind, "Unified") ? CPUINFO_CACHE_TYPE_UNIFIED : -1;
-    free(kind);
-    snprintf(path, sizeof(path), "devices/system/cpu/cpu0/cache/index%d/size", i);
-    char *size = read_sys_str(path);
-    cpuinfo_cache_descriptor_t desc = { type, level, mips_cache_kib(size) };
-    free(size);
-    if (type >= 0 && level > 0 && desc.size && cpuinfo_list_insert(&list, &desc) < 0) {
-      cpuinfo_list_clear(&list);
-      break;
-    }
-  }
-  return list;
-}
 #endif
 
 // Initialize arch-dependent cpuinfo datastructure
@@ -566,7 +526,7 @@ cpuinfo_list_t cpuinfo_arch_get_caches(struct cpuinfo *cip)
 {
   mips_cpuinfo_t *arch = cip->opaque;
 #ifdef __linux__
-  if (arch->model) return mips_caches();
+  if (arch->model) return cpuinfo_linux_caches();
 #endif
   cpuinfo_list_t list = arch->caches;
   arch->caches = NULL;

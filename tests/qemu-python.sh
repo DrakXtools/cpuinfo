@@ -30,4 +30,13 @@ unset PYTHON_GIL PYTHONOPTIMIZE PYTHONHOME PYTHONPATH
     --disable-test-modules ${flag:+"$flag"}
 # CPython records its build timestamp. Zig treats __DATE__ and __TIME__ as errors.
 SOURCE_DATE_EPOCH=$(stat -c %Y "$src/configure") make -s -j4 python EXTRA_CFLAGS=-Wno-date-time
-PYTHONPATH="$src/Lib:$root/src/bindings/python" timeout 180 "$RUNNER" ./python -BS -Werror::RuntimeWarning "$root/tests/guest_python.py" "$cpu" "$mode"
+# Use the same synthetic hierarchy for C and Python, including no-GIL.
+. "$root/tests/cache-fixture.sh"
+set --
+if cache_fixture_arch "$arch"; then
+    fixture=$(mktemp -d)
+    trap 'rm -rf "$fixture"' EXIT
+    cache_fixture "$fixture"
+    set -- -L "$fixture"
+fi
+PYTHONPATH="$src/Lib:$root/src/bindings/python" timeout 180 "$RUNNER" "$@" ./python -BS -Werror::RuntimeWarning "$root/tests/guest_python.py" "$cpu" "$mode"

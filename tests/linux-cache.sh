@@ -13,6 +13,9 @@ if [ "$arch" = native ]; then
     mkdir "$root/empty"
     "$root/test" "$root/empty" empty
     "$root/test" "$root/missing" empty
+    ${CC:-cc} ${CSTD:--std=gnu11} -DCACHE_TEST_EINTR -I. -Isrc tests/linux-cache.c \
+        libcpuinfo.a -Wl,--wrap=opendir,--wrap=openat,--wrap=read,--wrap=readdir -o "$root/interrupt"
+    "$root/interrupt" "$cache_dir" valid
 else
     . ./tests/qemu-target.sh
     $CC -static -std=gnu23 -I. -Isrc tests/linux-cache.c libcpuinfo.a -o "$root/test"

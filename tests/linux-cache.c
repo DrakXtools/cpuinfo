@@ -5,6 +5,64 @@
 #include "cpuinfo-private.h"
 #include <limits.h>
 
+#ifdef CACHE_TEST_EINTR
+/* Linker wrapping deterministically interrupts actual parser calls. No
+ * signal timing, emulator or global production hook is needed. */
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+
+static bool interrupted_dir, interrupted_index, interrupted_attr;
+static bool interrupted_read, interrupted_next;
+
+DIR *__real_opendir(const char *path);
+DIR *__wrap_opendir(const char *path)
+{
+    if (!interrupted_dir) {
+        interrupted_dir = true;
+        errno = EINTR;
+        return NULL;
+    }
+    return __real_opendir(path);
+}
+
+int __real_openat(int dir, const char *name, int flags, ...);
+int __wrap_openat(int dir, const char *name, int flags, ...)
+{
+    assert(!(flags & O_CREAT));
+    bool *interrupted = (flags & O_DIRECTORY) ? &interrupted_index : &interrupted_attr;
+    if (!*interrupted) {
+        *interrupted = true;
+        errno = EINTR;
+        return -1;
+    }
+    return __real_openat(dir, name, flags);
+}
+
+ssize_t __real_read(int fd, void *buf, size_t size);
+ssize_t __wrap_read(int fd, void *buf, size_t size)
+{
+    if (!interrupted_read) {
+        interrupted_read = true;
+        errno = EINTR;
+        return -1;
+    }
+    return __real_read(fd, buf, size);
+}
+
+struct dirent *__real_readdir(DIR *dir);
+struct dirent *__wrap_readdir(DIR *dir)
+{
+    if (!interrupted_next) {
+        interrupted_next = true;
+        errno = EINTR;
+        return NULL;
+    }
+    return __real_readdir(dir);
+}
+#endif
+
 static const cpuinfo_cache_descriptor_t expected[] = {
     { CPUINFO_CACHE_TYPE_CODE, 1, 32 },
     { CPUINFO_CACHE_TYPE_DATA, 1, 64 },
@@ -65,5 +123,9 @@ int main(int argc, char **argv)
     else
 #endif
         check_list(argv[1], empty);
+#ifdef CACHE_TEST_EINTR
+    assert(!empty && interrupted_dir && interrupted_index && interrupted_attr &&
+           interrupted_read && interrupted_next);
+#endif
     return 0;
 }

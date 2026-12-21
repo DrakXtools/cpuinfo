@@ -15,11 +15,20 @@
 #define O_CLOEXEC 0
 #endif
 
+/* Signals can interrupt directory or attribute opens, including in a
+ * Python worker. Retry only EINTR; missing entries must still be skipped. */
+static int cache_openat(int dir, const char *name, int flags)
+{
+    int fd;
+    do { fd = openat(dir, name, flags); } while (fd < 0 && errno == EINTR);
+    return fd;
+}
+
 /* Read relative to the opened index, not an absolute path. This also keeps
  * missing attributes in a qemu-user -L fixture from falling back to host sysfs. */
 static int cache_attr(int index, const char *name, char *buf, size_t len)
 {
-    int fd = openat(index, name, O_RDONLY | O_CLOEXEC);
+    int fd = cache_openat(index, name, O_RDONLY | O_CLOEXEC);
     if (fd < 0) return -1;
     size_t used = 0;
     while (used < len) {
@@ -36,24 +45,33 @@ static int cache_attr(int index, const char *name, char *buf, size_t len)
     return 0;
 }
 
-static unsigned long cache_number(const char *s, char **end)
+/* Accumulate within the public int range. Do not depend on strtoul's
+ * word size or errno/TLS for parsing untrusted, overflowing attributes. */
+static unsigned long cache_number(const char *s, const char **end)
 {
-    if (*s < '0' || *s > '9') { *end = (char *)s; return 0; }
-    errno = 0;
-    unsigned long value = strtoul(s, end, 10);
-    return errno == ERANGE ? 0 : value;
+    unsigned long value = 0;
+    bool overflow = false;
+    while (*s >= '0' && *s <= '9') {
+        unsigned long digit = (unsigned long)(*s++ - '0');
+        if (value > ((unsigned long)INT_MAX - digit) / 10)
+            overflow = true;
+        else if (!overflow)
+            value = value * 10 + digit;
+    }
+    *end = s;
+    return overflow ? 0 : value;
 }
 
 static int cache_level(const char *s)
 {
-    char *end;
+    const char *end;
     unsigned long n = cache_number(s, &end);
     return !*end && n <= INT_MAX ? (int)n : 0;
 }
 
 static int cache_kib(const char *s)
 {
-    char *end;
+    const char *end;
     unsigned long n = cache_number(s, &end);
     if (!n || (*end != 'K' && *end != 'M') || end[1]) return 0;
     unsigned long scale = *end == 'M' ? 1024UL : 1UL;
@@ -73,11 +91,15 @@ static int cache_type(const char *s)
 cpuinfo_list_t cpuinfo_linux_caches_from(const char *path)
 {
     cpuinfo_list_t list = NULL;
-    DIR *dir = opendir(path);
+    DIR *dir;
+    do { dir = opendir(path); } while (!dir && errno == EINTR);
     if (!dir) return NULL;
     for (;;) {
-        errno = 0;
-        struct dirent *entry = readdir(dir);
+        struct dirent *entry;
+        do {
+            errno = 0;
+            entry = readdir(dir);
+        } while (!entry && errno == EINTR);
         if (!entry) {
             if (errno) cpuinfo_list_clear(&list);
             break;
@@ -85,7 +107,7 @@ cpuinfo_list_t cpuinfo_linux_caches_from(const char *path)
         const char *name = entry->d_name;
         if (strncmp(name, "index", 5) || !name[5] ||
             name[5 + strspn(name + 5, "0123456789")]) continue;
-        int index = openat(dirfd(dir), name, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        int index = cache_openat(dirfd(dir), name, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
         if (index < 0) continue;
         char level[64], type[64], size[64];
         int ok = cache_attr(index, "level", level, sizeof(level)) == 0 &&

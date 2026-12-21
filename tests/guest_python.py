@@ -50,8 +50,9 @@ def check_caches(cpu):
     assert isinstance(cpu.caches, tuple)
     assert json.loads(cpu.to_json())["caches"] == [list(d) for d in cpu.caches]
     if fixture_arch:
-        assert cpu.caches == expected_caches
-        assert cpu.cache == (96 * 1024, 2 * 1024**2, 8 * 1024**2)
+        assert cpu.caches == expected_caches, (threading.current_thread().name,
+                                               cpu.caches, expected_caches)
+        assert cpu.cache == (96 * 1024, 2 * 1024**2, 8 * 1024**2), cpu.cache
 
 
 shared = CPUInfo()

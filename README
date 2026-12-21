@@ -124,12 +124,19 @@ Build a wheel with the configured compiler and dialect in src/bindings/python/bu
 The wheel dynamically links libcpuinfo.so.1 in shared builds. The loader must
 find this revision of libcpuinfo. No library is bundled in that case.
 
-    from CPUInfo import CPUInfo
+    from CPUInfo import CPUInfo, capabilities
+
+    flags = capabilities()
+    print(flags.supports("avx2", "fma"), flags.explain("avx512f"))
 
     cpu = CPUInfo()
     print(cpu.vendorname, cpu.model, cpu.microarchitecture)
     print(cpu.architecture, cpu.isa_level, cpu.topology, cpu.numa_nodes)
-    print(cpu.caches, cpu.cache.l3)
+    print(cpu.available_cpus, cpu.physical_cores)
+    print(cpu.performance_cores, cpu.efficiency_cores)
+    print(cpu.caches, cpu.cache.l3, cpu.cache.l1d, cpu.cache.l1i)
+    for entry in cpu.cache_details:
+        print(entry.level, entry.kind, entry.line_size, entry.ways, entry.shared_cpus)
     print(cpu.supports("avx2", "fma"))
     print(cpu.to_json())
 
@@ -144,8 +151,52 @@ IDs come from sysfs. Virtualization exposes flags, not hypervisor identity.
 Unknown microarchitectures return None. Free-threaded CPython 3.13+ is opted in for x86, ARM, RISC-V,
 LoongArch and the Linux PowerPC and MIPS backends. Legacy backends with process-wide probes retain the GIL.
 
+Topology and caches
+-------------------
+On Linux, available_cpus contains the logical IDs allowed by the calling
+thread's affinity when sampled. physical_cores counts distinct cores
+intersecting that mask, even when only one SMT thread is allowed. These
+fields can be None if the kernel view is missing or incomplete. CPU time
+quotas are independent of affinity. The library never changes affinity.
+
+The original cores and threads fields retain package and per-core scope.
+Linux counts disjoint sibling groups in CPU0's package and reports CPU0's
+SMT width where available. The x86 fallback uses the kernel's package
+count before CPUID capacity. In Python, performance_cores and
+efficiency_cores require disjoint cpu_core and cpu_atom PMU lists covering
+the sampled groups. Unknown classifications remain None. A VM describes
+the topology its guest kernel exports.
+
+cache still unpacks into three totals. l1d and l1i report separate L1
+data and instruction caches. line_size is in bytes when known values agree.
+Each cache_details entry matches the corresponding caches entry and gives
+level, kind, size_bytes, line_size, ways and shared_cpus. Shared CPU IDs
+describe the cache and may include CPUs outside the thread affinity.
+Trace caches have no byte size. Missing optional metadata becomes None.
+On x86 the library reads deterministic cache parameters from CPUID leaf 4
+or AMD leaf 0x8000001D when TopologyExtensions is advertised. Linux can
+supply sharing IDs for an unambiguous match on the sampled CPU.
+
+In C, cpuinfo_get_cache_detail(cpu, i) returns a borrowed record with the
+same lifetime and ordering as cpuinfo_get_caches(cpu). Zero and NULL
+denote absent metadata. The original descriptor layout is unchanged.
+Rebuild the binding and shared library together to pick up the new symbols.
+
 Feature semantics
 -----------------
+capabilities() takes a fresh flags-only sample without building a full
+CPUInfo object or querying cache geometry, NUMA nodes or core topology.
+Use either object's supports() to check all requested names. explain(name)
+returns a JSON-ready record with name, advertised, usable and reason.
+Unknown target names yield unknown_feature. Known but absent flags yield
+not_advertised. Blocked flags are included in to_json() as blocked_features.
+
+cpuinfo_feature_reason(cpu, id) returns NULL for usable features. Otherwise
+it returns a static reason code such as missing_osxsave,
+xcr0_xmm_ymm_disabled, xcr0_opmask_zmm_disabled or
+thread_permission_unverified. x86 caches selected CPUID leaves per
+descriptor. Leaf 2, nonzero subleaves and XCR0 stay uncached.
+
 cpuinfo_has_feature() and cpu.features report detected flags. On x86,
 cpuinfo_can_use_feature(), cpu.usable_features and cpu.supports() also
 check OSXSAVE and XCR0 for AVX-family vector state. AMX is deliberately
@@ -159,8 +210,8 @@ descriptor per thread. The API performs lazy initialization.
 cpuinfo_get_isa_level() reports x86-64-v1 through x86-64-v4, or NULL when
 the baseline is unknown. Python returns None in that case. On Linux the
 ARM backend includes SVE, SVE2 and SME on AArch64. RISC-V uses AT_HWCAP
-for I/M/A/F/D/C/V and LoongArch for LSX/LASX. These two initial backends
-do not enumerate caches. PowerPC Linux uses HWCAP/HWCAP2 for VSX and
+for I/M/A/F/D/C/V and LoongArch for LSX/LASX.
+PowerPC Linux uses HWCAP/HWCAP2 for VSX and
 ISA 3.0/3.1. Cross-compilation alone does not validate hardware detection.
 
 
@@ -224,15 +275,15 @@ CI runs the static library tests, CLI and guest capability checks.
 Selected CPU profiles also verify actual ID decoding. tests/uarch.c
 exercises IDs independently of the host, including unknown IDs.
 
-Linux cache discovery on MIPS, RISC-V and LoongArch uses the cpu0 sysfs
-cache hierarchy, with no fixed index limit. It reports per-cache sizes
+Linux cache discovery on ARM, AArch64, MIPS, RISC-V and LoongArch uses
+the cpu0 sysfs cache hierarchy, with no fixed index limit. It reports per-cache sizes
 in KiB (bytes in Python), not aggregate system-wide capacities. Missing
 or malformed entries are ignored; MIPS retains its CPU model check and
 IRIX retains its inventory-based backend.
 
 QEMU user mode exposes the host filesystem. Sysfs topology, cache sizes
 and device-tree identity are not guest hardware validation. C and Python
-cache tests for MIPS, RISC-V and LoongArch overlay synthetic /proc and
+cache tests for ARM, AArch64, MIPS, RISC-V and LoongArch overlay synthetic /proc and
 /sys data using QEMU -L; missing attributes do not fall back to host
 sysfs once the fixture directory is opened. The mips64el job also builds
 a MIPS III executable for the Loongson-2F CPU model. IA-64 has no

@@ -434,11 +434,6 @@ int cpuinfo_arch_new(struct cpuinfo *cip)
                                  !strcmp(cip->microarchitecture, "Loongson 2F")))
     caps &= ~1UL;
   mips_caps(cip, caps);
-  /* qemu-user may expose the host's /proc and /sys. */
-  if (p->model) {
-    int khz = read_sys_int_str("devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq");
-    if (khz > 0) p->frequency = khz / 1000;
-  }
 #endif
   return 0;
 }
@@ -494,7 +489,16 @@ char *cpuinfo_arch_get_model(struct cpuinfo *cip)
 // Get processor frequency in MHz
 int cpuinfo_arch_get_frequency(struct cpuinfo *cip)
 {
-  return ((mips_cpuinfo_t *)(cip->opaque))->frequency;
+  mips_cpuinfo_t *p = cip->opaque;
+#ifdef __linux__
+  /* Do not read cpufreq for feature-only queries or for a qemu-user
+   * guest without a MIPS model that may see the host's /sys. */
+  if (p->model && !p->frequency) {
+    int khz = read_sys_int_str("devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq");
+    if (khz > 0) p->frequency = khz / 1000;
+  }
+#endif
+  return p->frequency;
 }
 
 // Get processor socket ID

@@ -39,7 +39,7 @@ jobs:
           CC=gcc-14 CSTD=-std=${{ matrix.dialect }} sh tests/linux-cache.sh native
       - run: |
           gcc-14 -std=${{ matrix.dialect }} -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I. -Isrc \
-            tests/native.c src/{cpuinfo-common,cpuinfo-x86,debug}.c -o native
+            tests/native.c src/{cpuinfo-common,cpuinfo-linux,cpuinfo-x86,debug}.c -o native
           ASAN_OPTIONS=detect_leaks=1 ./native
           gcc-14 -std=${{ matrix.dialect }} -Wall -Werror -Isrc tests/uarch.c -o uarch
           ./uarch

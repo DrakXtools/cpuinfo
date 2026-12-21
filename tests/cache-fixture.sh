@@ -1,7 +1,7 @@
 # Shared by native and QEMU C/Python cache regression tests.
 cache_fixture_arch() {
     case "$1" in
-        mips|mipsel|mips64|mips64el|riscv32|riscv64|loongarch64) return 0 ;;
+        arm|aarch64|mips|mipsel|mips64|mips64el|riscv32|riscv64|loongarch64) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -20,6 +20,9 @@ cache_fixture() {
     printf "0\n" > "$cpu_dir/topology/thread_siblings_list"
     printf "0\n" > "$cpu_dir/topology/core_siblings_list"
     printf "900000\n" > "$cpu_dir/cpufreq/cpuinfo_max_freq"
+    # A four-byte, big-endian device-tree clock of 2.4 GHz.
+    mkdir -p "$1/sys/bus/cpu/devices/cpu0/of_node"
+    printf '\217\015\030\000' > "$1/sys/bus/cpu/devices/cpu0/of_node/clock-frequency"
     # The MIPS backend intentionally requires a MIPS model before reading sysfs.
     printf 'processor : 0\ncpu model : MIPS 24Kc V0.1\nisa : mips32r2\n' > "$1/proc/cpuinfo"
     cache_fixture_entry "$cache_dir" 0 1 Instruction 32K
@@ -27,6 +30,16 @@ cache_fixture() {
     cache_fixture_entry "$cache_dir" 40 2 Unified 2M
     cache_fixture_entry "$cache_dir" 41 3 Unified 8M
     cache_fixture_entry "$cache_dir" 50 4 Unified 2147483647K
+    for idx in 0 2 40 41; do
+        echo 64 > "$cache_dir/index$idx/coherency_line_size"
+        echo 8 > "$cache_dir/index$idx/ways_of_associativity"
+        echo 0-1,8 > "$cache_dir/index$idx/shared_cpu_list"
+    done
+    echo 0 > "$cache_dir/index0/shared_cpu_list"
+    echo 16 > "$cache_dir/index40/ways_of_associativity"
+    echo 0-1,1 > "$cache_dir/index50/shared_cpu_list"
+    echo 8x > "$cache_dir/index50/ways_of_associativity"
+    echo 0 > "$cache_dir/index50/coherency_line_size"
     cache_fixture_entry "$cache_dir" 1 1 Data 64K
     rm -f "$cache_dir/index1/size"
     cache_fixture_entry "$cache_dir" 3 1 Unknown 64K

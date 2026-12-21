@@ -8,7 +8,7 @@ $CC $CFLAGS -std=gnu23 -Isrc tests/native.c libcpuinfo.a -o native
 $CC $CFLAGS -std=gnu23 -Isrc tests/guest.c libcpuinfo.a -o guest
 "$RUNNER" ./guest "$cpu"
 case "$arch" in
-    mips|mipsel|mips64|mips64el|riscv32|riscv64|loongarch64)
+    arm|aarch64|mips|mipsel|mips64|mips64el|riscv32|riscv64|loongarch64)
         sh tests/linux-cache.sh "$arch" ;;
 esac
 case "$arch" in

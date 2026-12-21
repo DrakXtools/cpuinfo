@@ -32,12 +32,12 @@ assert gil_enabled() == expected_gil
 
 import json
 import threading
-from CPUInfo import CPUInfo
+from CPUInfo import CPUInfo, capabilities
 
 assert gil_enabled() == expected_gil
 # qemu-python.sh and qemu-dynamic.sh install this fixture for the shared
 # Linux cache backends. Check bytes, ordering and the legacy aggregate API.
-fixture_arch = arch in {"mips", "mipsel", "mips64", "mips64el",
+fixture_arch = arch in {"arm", "aarch64", "mips", "mipsel", "mips64", "mips64el",
                         "riscv32", "riscv64", "loongarch64"}
 expected_caches = (("L1 code cache", 32 * 1024),
                    ("L1 data cache", 64 * 1024),
@@ -53,6 +53,12 @@ def check_caches(cpu):
         assert cpu.caches == expected_caches, (threading.current_thread().name,
                                                cpu.caches, expected_caches)
         assert cpu.cache == (96 * 1024, 2 * 1024**2, 8 * 1024**2), cpu.cache
+        assert (cpu.cache.l1d, cpu.cache.l1i, cpu.cache.line_size) == (65536, 32768, 64)
+        assert cpu.cache_details[0].shared_cpus == (0,)
+        assert cpu.cache_details[2].shared_cpus == (0, 1, 8)
+        assert cpu.cache_details[2].ways == 16
+        assert cpu.cache_details[4].line_size is None
+        assert cpu.cache_details[4].shared_cpus is None
 
 
 shared = CPUInfo()
@@ -76,6 +82,10 @@ def exercise(index):
         cpu = CPUInfo() if i % 2 else shared
         assert cpu.architecture == arch
         check_caches(cpu)
+        caps = capabilities()
+        assert caps.usable_features == cpu.usable_features
+        assert caps.explain("nonexistent-instruction")["reason"] == "unknown_feature"
+        assert caps.explain(sys.byteorder + "endian")["usable"]
         flags = cpu.features
         flags["general"].clear()
         assert cpu.features["general"]

@@ -4,23 +4,74 @@
 #include <Python.h>
 #include <cpuinfo.h>
 
-/* Every call owns a descriptor. No borrowed Python objects survive the call. */
-static int add_features(cpuinfo_t *cpu, PyObject *raw, PyObject *usable,
-                        int first, int end)
+/* Use the same ranges and OS checks for both snapshot types. Each call
+ * owns its descriptor. No process-wide cache or borrowed Python references. */
+static int add_range(cpuinfo_t *cpu, PyObject *details, PyObject *usable,
+                     PyObject *blocked, int first, int end)
 {
     for (int id = first; id < end; ++id) {
-        if (!cpuinfo_has_feature(cpu, id)) continue;
+        if (cpu && !cpuinfo_has_feature(cpu, id)) continue;
         const char *name = cpuinfo_string_of_feature(id);
         if (!name || name[0] == '[' || name[0] == '<') continue;
-        PyObject *detail = PyUnicode_FromString(cpuinfo_string_of_feature_detail(id));
-        if (!detail) return -1;
-        int rc = PyDict_SetItemString(raw, name, detail);
-        if (!rc && cpuinfo_can_use_feature(cpu, id))
-            rc = PyDict_SetItemString(usable, name, detail);
-        Py_DECREF(detail);
+        PyObject *key = PyUnicode_FromString(name);
+        if (!key) return -1;
+        int rc = 0;
+        if (details) {
+            PyObject *value = PyUnicode_FromString(cpuinfo_string_of_feature_detail(id));
+            rc = value ? PyDict_SetItem(details, key, value) : -1;
+            Py_XDECREF(value);
+        }
+        if (rc == 0) {
+            const char *reason = cpu ? cpuinfo_feature_reason(cpu, id) : NULL;
+            if (reason) {
+                PyObject *value = PyUnicode_FromString(reason);
+                rc = value ? PyDict_SetItem(blocked, key, value) : -1;
+                Py_XDECREF(value);
+            } else {
+                rc = PySet_Add(usable, key);
+            }
+        }
+        Py_DECREF(key);
         if (rc < 0) return -1;
     }
     return 0;
+}
+
+static int add_features(cpuinfo_t *cpu, PyObject *general, PyObject *arch,
+                        PyObject *usable, PyObject *blocked)
+{
+    if (add_range(cpu, general, usable, blocked, CPUINFO_FEATURE_COMMON + 1,
+                  CPUINFO_FEATURE_COMMON_MAX) < 0 ||
+        add_range(cpu, arch, usable, blocked, cpuinfo_feature_architecture + 1,
+                  cpuinfo_feature_architecture_max) < 0) return -1;
+#ifdef __arm__
+    if (add_range(cpu, arch, usable, blocked, CPUINFO_FEATURE_ARM_CRYPTO_BEGIN + 1,
+                  CPUINFO_FEATURE_ARM_CRYPTO_MAX) < 0) return -1;
+#endif
+    return 0;
+}
+
+/* Only the vocabulary is static. Do not probe hardware on import. */
+static PyObject *feature_names(PyObject *module, PyObject *unused)
+{
+    PyObject *names = PyFrozenSet_New(NULL);
+    if (names && add_features(NULL, NULL, NULL, names, NULL) < 0) Py_CLEAR(names);
+    return names;
+}
+
+static PyObject *capabilities(PyObject *module, PyObject *unused)
+{
+    cpuinfo_t *cpu = cpuinfo_new();
+    if (!cpu) return PyErr_NoMemory();
+    PyObject *usable = PyFrozenSet_New(NULL);
+    PyObject *blocked = PyDict_New();
+    PyObject *result = NULL;
+    if (usable && blocked && add_features(cpu, NULL, NULL, usable, blocked) == 0)
+        result = PyTuple_Pack(2, usable, blocked);
+    Py_XDECREF(usable);
+    Py_XDECREF(blocked);
+    cpuinfo_destroy(cpu);
+    return result;
 }
 
 static PyObject *snapshot(PyObject *module, PyObject *unused)
@@ -30,8 +81,10 @@ static PyObject *snapshot(PyObject *module, PyObject *unused)
     PyObject *result = NULL, *caches = NULL;
     PyObject *general = PyDict_New();
     PyObject *arch = PyDict_New();
-    PyObject *usable = PyDict_New();
-    if (!general || !arch || !usable) goto done;
+    PyObject *usable = PyFrozenSet_New(NULL);
+    PyObject *blocked = PyDict_New();
+    PyObject *metadata = NULL;
+    if (!general || !arch || !usable || !blocked) goto done;
 
     const cpuinfo_cache_t *info = cpuinfo_get_caches(cpu);
     const char *model = cpuinfo_get_model(cpu);
@@ -40,7 +93,8 @@ static PyObject *snapshot(PyObject *module, PyObject *unused)
         goto done;
     }
     caches = PyTuple_New(info->count);
-    if (!caches) goto done;
+    metadata = PyTuple_New(info->count);
+    if (!caches || !metadata) goto done;
     for (int i = 0; i < info->count; i++) {
         const cpuinfo_cache_descriptor_t *d = &info->descriptors[i];
         PyObject *name = d->type == CPUINFO_CACHE_TYPE_TRACE
@@ -56,23 +110,29 @@ static PyObject *snapshot(PyObject *module, PyObject *unused)
         Py_DECREF(name);
         if (!entry) goto done;
         PyTuple_SET_ITEM(caches, i, entry);
+        const cpuinfo_cache_detail_t *extra = cpuinfo_get_cache_detail(cpu, i);
+        if (!extra) {
+            PyErr_SetString(PyExc_RuntimeError, "inconsistent cache metadata");
+            goto done;
+        }
+        PyObject *fields = Py_BuildValue("(isiiz)", d->level,
+                                         cpuinfo_string_of_cache_type(d->type),
+                                         extra->line_size, extra->ways,
+                                         extra->shared_cpu_list);
+        if (!fields) goto done;
+        PyTuple_SET_ITEM(metadata, i, fields);
     }
-    if (add_features(cpu, general, usable, CPUINFO_FEATURE_COMMON + 1,
-                     CPUINFO_FEATURE_COMMON_MAX) < 0 ||
-        add_features(cpu, arch, usable, cpuinfo_feature_architecture + 1,
-                     cpuinfo_feature_architecture_max) < 0) goto done;
-#if defined(__arm__)
-    if (add_features(cpu, arch, usable, CPUINFO_FEATURE_ARM_CRYPTO_BEGIN + 1,
-                     CPUINFO_FEATURE_ARM_CRYPTO_MAX) < 0) goto done;
-#endif
-    result = Py_BuildValue("(ssiiiiszzOOOO)",
+    if (add_features(cpu, general, arch, usable, blocked) < 0) goto done;
+    result = Py_BuildValue("(ssiiiiszzOOOOOO)",
         cpuinfo_string_of_vendor(cpuinfo_get_vendor(cpu)), model,
         cpuinfo_get_frequency(cpu), cpuinfo_get_socket(cpu),
         cpuinfo_get_cores(cpu), cpuinfo_get_threads(cpu),
         cpuinfo_get_architecture(), cpuinfo_get_isa_level(cpu),
         cpuinfo_get_microarchitecture(cpu),
-        caches, general, arch, usable);
+        caches, general, arch, usable, blocked, metadata);
 done:
+    Py_XDECREF(metadata);
+    Py_XDECREF(blocked);
     Py_XDECREF(caches);
     Py_XDECREF(general);
     Py_XDECREF(arch);
@@ -82,6 +142,8 @@ done:
 }
 
 static PyMethodDef methods[] = {
+    {"feature_names", feature_names, METH_NOARGS, "Names known on this target."},
+    {"capabilities", capabilities, METH_NOARGS, "Probe usable and blocked flags only."},
     {"snapshot", snapshot, METH_NOARGS, "Read a fresh CPU descriptor."},
     {NULL, NULL, 0, NULL}
 };

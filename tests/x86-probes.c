@@ -6,7 +6,8 @@
 #include <assert.h>
 #include <stdint.h>
 static unsigned probes, limits;
-enum fixture { COUNTED, ZEN, LEGACY, NO_TOPOEXT, MALFORMED };
+enum fixture { COUNTED, ZEN, LEGACY, NO_TOPOEXT, MALFORMED,
+               VBMI_ONLY, VBMI_WITH_F, NO_VBMI };
 static enum fixture mode;
 static unsigned extended_reads;
 
@@ -27,6 +28,17 @@ static void mock_cpuid(uint32_t op, unsigned sub, uint32_t *a, uint32_t *b,
         *b = 0x68747541; *d = 0x69746e65; *c = 0x444d4163; /* AuthenticAMD */
         break;
     case 2: assert(!"Intel descriptor leaf on AMD"); break;
+    case 1:
+        if (mode == VBMI_WITH_F || mode == NO_VBMI)
+            *c = (1u << 26) | (1u << 28); /* XSAVE, AVX; no OSXSAVE. */
+        break;
+    case 7:
+        if (sub == 0) {
+            if (mode == VBMI_WITH_F || mode == NO_VBMI) *b = 1u << 16;
+            if (mode == VBMI_ONLY || mode == VBMI_WITH_F) *c = 1u << 1;
+            if (mode == NO_VBMI) *c = 1u << 6; /* VBMI2 is a distinct bit. */
+        }
+        break;
     case 0x80000000: *a = mode == LEGACY ? 0x80000006 : 0x8000001d; break;
     case 0x80000001: if (mode != NO_TOPOEXT) *c = 1u << 22; break;
     case 0x80000005: *c = 64u << 24; break;
@@ -79,6 +91,19 @@ static void check_amd(enum fixture fixture)
     cpuinfo_destroy(cpu);
 }
 
+static void check_vbmi(enum fixture fixture, int advertised, const char *reason)
+{
+    mode = fixture;
+    cpuinfo_t *cpu = cpuinfo_new();
+    const int id = CPUINFO_FEATURE_X86_AVX512VBMI;
+    assert(cpu);
+    assert(cpuinfo_has_feature(cpu, id) == advertised);
+    assert(!cpuinfo_can_use_feature(cpu, id));
+    assert(!strcmp(cpuinfo_feature_reason(cpu, id), reason));
+    assert(!strcmp(cpuinfo_string_of_feature(id), "avx512vbmi"));
+    cpuinfo_destroy(cpu);
+}
+
 int main(void)
 {
     cpuinfo_t *first = cpuinfo_new(), *second = cpuinfo_new();
@@ -125,4 +150,7 @@ int main(void)
     check_amd(LEGACY);
     check_amd(NO_TOPOEXT);
     check_amd(MALFORMED);
+    check_vbmi(VBMI_ONLY, 1, "missing_avx512f");
+    check_vbmi(VBMI_WITH_F, 1, "missing_osxsave");
+    check_vbmi(NO_VBMI, 0, "not_advertised");
 }

@@ -1369,7 +1369,7 @@ int cpuinfo_arch_has_feature(struct cpuinfo *cip, unsigned long feature)
 
 	    if (cpuid_max(cip) >= 7) {
                 uint32_t ebx;
-                cpuid(cip, 7, &eax, &ebx, NULL, &edx);
+                cpuid(cip, 7, &eax, &ebx, &ecx, &edx);
                 if (ebx & (1u << 3)) feature_set_bit(BMI1);
                 if (ebx & (1u << 5)) feature_set_bit(AVX2);
                 if (ebx & (1u << 8)) feature_set_bit(BMI2);
@@ -1378,6 +1378,7 @@ int cpuinfo_arch_has_feature(struct cpuinfo *cip, unsigned long feature)
                 if (ebx & (1u << 28)) feature_set_bit(AVX512CD);
                 if (ebx & (1u << 30)) feature_set_bit(AVX512BW);
                 if (ebx & (1u << 31)) feature_set_bit(AVX512VL);
+                if (ecx & (1u << 1)) feature_set_bit(AVX512VBMI);
                 if (edx & (1u << 22)) feature_set_bit(AMX_BF16);
                 if (edx & (1u << 24)) feature_set_bit(AMX_TILE);
                 if (edx & (1u << 25)) feature_set_bit(AMX_INT8);
@@ -1519,6 +1520,7 @@ const char *cpuinfo_feature_reason(cpuinfo_t *cip, int feature)
     case CPUINFO_FEATURE_X86_AVX512BW:
     case CPUINFO_FEATURE_X86_AVX512VL:
     case CPUINFO_FEATURE_X86_AVX512CD:
+    case CPUINFO_FEATURE_X86_AVX512VBMI:
         if (!HAS(AVX512F)) return "missing_avx512f";
         /* fall through */
     case CPUINFO_FEATURE_X86_AVX512F:

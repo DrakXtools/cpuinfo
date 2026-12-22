@@ -543,6 +543,7 @@ static const cpuinfo_feature_string_t x86_feature_strings[] = {
   DEFINE_(X86_AMX_INT8, "amx_int8", "X86 AMX-INT8 extension"),
   DEFINE_(X86_AMX_BF16, "amx_bf16", "X86 AMX-BF16 extension"),
   DEFINE_(X86_SYSCALL, "syscall", "SYSCALL and SYSRET"),
+  DEFINE_(X86_AVX512VBMI, "avx512vbmi", "X86 AVX512 Vector Byte Manipulation Instructions"),
 };
 
 FEATURE_COUNT(x86_feature_strings);
